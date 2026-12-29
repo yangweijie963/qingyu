@@ -1,0 +1,237 @@
+package com.qingyu.app.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.qingyu.app.data.QingyuRepository
+import com.qingyu.app.ui.chat.ChatScreen
+import com.qingyu.app.ui.chat.MessagesScreen
+import com.qingyu.app.ui.home.HomeScreen
+import com.qingyu.app.ui.navigation.Routes
+import com.qingyu.app.ui.onboarding.OnboardingScreen
+import com.qingyu.app.ui.onboarding.PersonaReviewScreen
+import com.qingyu.app.ui.onboarding.WelcomeScreen
+import com.qingyu.app.ui.profile.EditPersonaScreen
+import com.qingyu.app.ui.profile.FiltersScreen
+import com.qingyu.app.ui.profile.ProfileScreen
+import com.qingyu.app.ui.profile.SettingsAiScreen
+import com.qingyu.app.ui.theme.CoralPeach
+import com.qingyu.app.ui.theme.InkBrown
+import com.qingyu.app.ui.theme.MutedBrown
+import com.qingyu.app.ui.theme.WarmCream
+import com.qingyu.app.ui.vm.AppViewModel
+import com.qingyu.app.ui.vm.AppViewModelFactory
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+@Composable
+fun QingyuRoot(repository: QingyuRepository) {
+    val factory = remember(repository) { AppViewModelFactory(repository) }
+    val vm: AppViewModel = viewModel(factory = factory)
+    val persona by vm.persona.collectAsState()
+    val bootstrapped by vm.bootstrapped.collectAsState()
+    val navController = rememberNavController()
+
+    if (!bootstrapped) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = CoralPeach)
+        }
+        return
+    }
+
+    val start = if (persona.onboardingCompleted) Routes.MAIN else Routes.WELCOME
+
+    NavHost(navController = navController, startDestination = start) {
+        composable(Routes.WELCOME) {
+            WelcomeScreen(
+                initialNickname = persona.nickname,
+                onContinue = { nickname ->
+                    vm.saveNickname(nickname) {
+                        navController.navigate(Routes.ONBOARDING) {
+                            popUpTo(Routes.WELCOME) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+        composable(Routes.ONBOARDING) {
+            OnboardingScreen(
+                nickname = persona.nickname.ifBlank { "轻遇旅人" },
+                onFinished = { turns ->
+                    vm.completeOnboarding(persona.nickname, turns) {
+                        navController.navigate(Routes.PERSONA_REVIEW) {
+                            popUpTo(Routes.ONBOARDING) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+        composable(Routes.PERSONA_REVIEW) {
+            val current by vm.persona.collectAsState()
+            PersonaReviewScreen(
+                persona = current,
+                onEdit = { navController.navigate(Routes.EDIT_PERSONA) },
+                onConfirm = {
+                    navController.navigate(Routes.MAIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+        composable(Routes.MAIN) {
+            MainTabs(
+                vm = vm,
+                onOpenChat = { matchId -> navController.navigate(Routes.chat(matchId)) },
+                onEditPersona = { navController.navigate(Routes.EDIT_PERSONA) },
+                onOpenFilters = { navController.navigate(Routes.FILTERS) },
+                onOpenAiSettings = { navController.navigate(Routes.SETTINGS_AI) },
+                onRedoOnboarding = {
+                    vm.redoOnboarding {
+                        navController.navigate(Routes.ONBOARDING) {
+                            popUpTo(Routes.MAIN) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+        composable(
+            route = Routes.CHAT,
+            arguments = listOf(navArgument("matchId") { type = NavType.StringType })
+        ) { entry ->
+            val matchId = entry.arguments?.getString("matchId").orEmpty()
+            ChatScreen(
+                matchId = matchId,
+                vm = vm,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.EDIT_PERSONA) {
+            val current by vm.persona.collectAsState()
+            EditPersonaScreen(
+                persona = current,
+                onSave = { updated ->
+                    vm.savePersona(updated) { navController.popBackStack() }
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.FILTERS) {
+            val filters by vm.filters.collectAsState()
+            FiltersScreen(
+                filters = filters,
+                onSave = { f ->
+                    vm.saveFilters(f) { navController.popBackStack() }
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.SETTINGS_AI) {
+            val config by vm.llmConfig.collectAsState()
+            SettingsAiScreen(
+                config = config,
+                onSave = { c ->
+                    vm.saveLlmConfig(c) { navController.popBackStack() }
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MainTabs(
+    vm: AppViewModel,
+    onOpenChat: (String) -> Unit,
+    onEditPersona: () -> Unit,
+    onOpenFilters: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onRedoOnboarding: () -> Unit
+) {
+    val tabs = listOf(
+        Tab("home", "今日推荐", Icons.Outlined.Explore),
+        Tab("messages", "聊天", Icons.Outlined.ChatBubbleOutline),
+        Tab("profile", "我的", Icons.Outlined.PersonOutline)
+    )
+    val tabNav = rememberNavController()
+    val backStack by tabNav.currentBackStackEntryAsState()
+    val current = backStack?.destination?.route ?: "home"
+
+    Scaffold(
+        containerColor = WarmCream,
+        bottomBar = {
+            NavigationBar(containerColor = WarmCream) {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = current == tab.route,
+                        onClick = {
+                            tabNav.navigate(tab.route) {
+                                popUpTo(tabNav.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = CoralPeach,
+                            selectedTextColor = InkBrown,
+                            indicatorColor = CoralPeach.copy(alpha = 0.18f),
+                            unselectedIconColor = MutedBrown,
+                            unselectedTextColor = MutedBrown
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        NavHost(
+            navController = tabNav,
+            startDestination = "home",
+            modifier = Modifier.padding(padding)
+        ) {
+            composable("home") {
+                HomeScreen(vm = vm, onOpenChat = onOpenChat)
+            }
+            composable("messages") {
+                MessagesScreen(vm = vm, onOpenChat = onOpenChat)
+            }
+            composable("profile") {
+                ProfileScreen(
+                    vm = vm,
+                    onEditPersona = onEditPersona,
+                    onOpenFilters = onOpenFilters,
+                    onOpenAiSettings = onOpenAiSettings,
+                    onRedoOnboarding = onRedoOnboarding
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,245 @@
+package com.qingyu.app.data.demo
+
+import com.qingyu.app.domain.model.DemoProfile
+import com.qingyu.app.domain.model.Gender
+
+object DemoProfiles {
+    val all: List<DemoProfile> = listOf(
+        DemoProfile(
+            id = "p01",
+            nickname = "晚风拾光",
+            age = 27,
+            gender = Gender.FEMALE,
+            city = "杭州",
+            bio = "周末爱逛独立书店，手上总有一本读到一半的小说。",
+            interests = listOf("读书", "咖啡", "独立电影", "写作"),
+            communicationStyle = "慢热、喜欢深度长聊",
+            lookingFor = "可以分享书单和城市角落的朋友",
+            tags = listOf("读书", "咖啡", "慢热"),
+            mutualLikeChance = 0.7f
+        ),
+        DemoProfile(
+            id = "p02",
+            nickname = "山路少年",
+            age = 29,
+            gender = Gender.MALE,
+            city = "成都",
+            bio = "徒步爱好者，最近在计划川西的几条轻装线路。",
+            interests = listOf("徒步", "露营", "摄影", "咖啡"),
+            communicationStyle = "真诚、轻松、不端着",
+            lookingFor = "一起出发的户外搭子",
+            tags = listOf("徒步", "露营", "摄影"),
+            mutualLikeChance = 0.65f
+        ),
+        DemoProfile(
+            id = "p03",
+            nickname = "薄荷气泡",
+            age = 24,
+            gender = Gender.FEMALE,
+            city = "上海",
+            bio = "白天做设计，夜里听播客。喜欢干净的对话和有品味的饭局。",
+            interests = listOf("设计", "播客", "美食", "展览"),
+            communicationStyle = "轻松幽默",
+            lookingFor = "轻松自然、不端着的朋友",
+            tags = listOf("设计", "美食", "播客"),
+            mutualLikeChance = 0.6f
+        ),
+        DemoProfile(
+            id = "p04",
+            nickname = "代码与琴弦",
+            age = 31,
+            gender = Gender.MALE,
+            city = "深圳",
+            bio = "工程师，业余练吉他。相信好的友谊也像好的接口——清晰又温柔。",
+            interests = listOf("编程", "吉他", "音乐", "咖啡"),
+            communicationStyle = "直球、坦诚直接",
+            lookingFor = "一起成长的学习伙伴",
+            tags = listOf("编程", "吉他", "音乐"),
+            mutualLikeChance = 0.55f
+        ),
+        DemoProfile(
+            id = "p05",
+            nickname = "小鹿乱撞",
+            age = 23,
+            gender = Gender.FEMALE,
+            city = "北京",
+            bio = "跑步治百病，也爱猫。想找人一起晨跑或云吸猫。",
+            interests = listOf("跑步", "猫", "瑜伽", "电影"),
+            communicationStyle = "外向活泼",
+            lookingFor = "能互相督促的运动伙伴",
+            tags = listOf("跑步", "猫", "瑜伽"),
+            mutualLikeChance = 0.75f
+        ),
+        DemoProfile(
+            id = "p06",
+            nickname = "青石巷口",
+            age = 33,
+            gender = Gender.MALE,
+            city = "南京",
+            bio = "历史迷 + 博物馆常客，也下得了厨房。",
+            interests = listOf("历史", "博物馆", "厨艺", "茶"),
+            communicationStyle = "安静陪伴型",
+            lookingFor = "可以深度交流的朋友",
+            tags = listOf("历史", "博物馆", "茶"),
+            mutualLikeChance = 0.5f
+        ),
+        DemoProfile(
+            id = "p07",
+            nickname = "云端画板",
+            age = 26,
+            gender = Gender.FEMALE,
+            city = "广州",
+            bio = "插画师，喜欢收集城市里的小细节，周末常去看展。",
+            interests = listOf("绘画", "展览", "摄影", "花艺"),
+            communicationStyle = "慢热、先观察再深入",
+            lookingFor = "可以分享书单和城市角落的朋友",
+            tags = listOf("绘画", "展览", "摄影"),
+            mutualLikeChance = 0.62f
+        ),
+        DemoProfile(
+            id = "p08",
+            nickname = "夜航船长",
+            age = 28,
+            gender = Gender.MALE,
+            city = "厦门",
+            bio = "出海和潜水是我充电的方式，陆地上也爱骑行看海。",
+            interests = listOf("潜水", "骑行", "旅行", "摄影"),
+            communicationStyle = "真诚、轻松、不端着",
+            lookingFor = "一起出发的旅伴/户外搭子",
+            tags = listOf("潜水", "骑行", "旅行"),
+            mutualLikeChance = 0.58f
+        ),
+        DemoProfile(
+            id = "p09",
+            nickname = "软乎乎的风",
+            age = 25,
+            gender = Gender.FEMALE,
+            city = "杭州",
+            bio = "咖啡店常客，写一点短文，养了一只很黏人的狗。",
+            interests = listOf("咖啡", "写作", "狗", "电影"),
+            communicationStyle = "偏爱文字交流",
+            lookingFor = "轻松自然、不端着的朋友",
+            tags = listOf("咖啡", "写作", "狗"),
+            mutualLikeChance = 0.8f
+        ),
+        DemoProfile(
+            id = "p10",
+            nickname = "棋逢对手",
+            age = 30,
+            gender = Gender.MALE,
+            city = "武汉",
+            bio = "桌游和剧本杀重度爱好者，也偶尔去听脱口秀。",
+            interests = listOf("桌游", "剧本杀", "脱口秀", "游戏"),
+            communicationStyle = "轻松幽默",
+            lookingFor = "轻松自然、不端着的朋友",
+            tags = listOf("桌游", "剧本杀", "脱口秀"),
+            mutualLikeChance = 0.68f
+        ),
+        DemoProfile(
+            id = "p11",
+            nickname = "向阳花开",
+            age = 22,
+            gender = Gender.FEMALE,
+            city = "成都",
+            bio = "大学生，爱看展览和独立电影，想认识同城聊得来的朋友。",
+            interests = listOf("展览", "独立电影", "读书", "美食"),
+            communicationStyle = "慢热、喜欢深度长聊",
+            lookingFor = "可以深度交流的朋友",
+            tags = listOf("展览", "独立电影", "读书"),
+            mutualLikeChance = 0.72f
+        ),
+        DemoProfile(
+            id = "p12",
+            nickname = "节奏练习生",
+            age = 27,
+            gender = Gender.MALE,
+            city = "上海",
+            bio = "白天写代码，晚上练街舞。相信身体和大脑都要保持节奏感。",
+            interests = listOf("街舞", "健身", "音乐", "编程"),
+            communicationStyle = "外向活泼",
+            lookingFor = "能互相督促的运动伙伴",
+            tags = listOf("街舞", "健身", "音乐"),
+            mutualLikeChance = 0.57f
+        ),
+        DemoProfile(
+            id = "p13",
+            nickname = "一叶知秋",
+            age = 34,
+            gender = Gender.FEMALE,
+            city = "北京",
+            bio = "编辑，热爱古典音乐和园艺，周末喜欢安静地待在植物旁边。",
+            interests = listOf("古典音乐", "园艺", "读书", "茶"),
+            communicationStyle = "安静陪伴型",
+            lookingFor = "可以深度交流的朋友",
+            tags = listOf("古典音乐", "园艺", "读书"),
+            mutualLikeChance = 0.48f
+        ),
+        DemoProfile(
+            id = "p14",
+            nickname = "热气腾腾",
+            age = 26,
+            gender = Gender.MALE,
+            city = "重庆",
+            bio = "资深干饭人，研究火锅底料是我的人生课题。",
+            interests = listOf("美食", "厨艺", "旅行", "电影"),
+            communicationStyle = "轻松幽默",
+            lookingFor = "一起探索美食的饭搭子",
+            tags = listOf("美食", "厨艺", "干饭"),
+            mutualLikeChance = 0.77f
+        ),
+        DemoProfile(
+            id = "p15",
+            nickname = "星尘收集者",
+            age = 29,
+            gender = Gender.FEMALE,
+            city = "南京",
+            bio = "天文爱好者 + 科幻读者，偶尔会熬夜看流星。",
+            interests = listOf("天文", "科幻", "摄影", "读书"),
+            communicationStyle = "喜欢深度长聊",
+            lookingFor = "可以深度交流的朋友",
+            tags = listOf("天文", "科幻", "摄影"),
+            mutualLikeChance = 0.53f
+        ),
+        DemoProfile(
+            id = "p16",
+            nickname = "绿道骑士",
+            age = 32,
+            gender = Gender.MALE,
+            city = "广州",
+            bio = "骑行通勤，周末会长距离拉练。也喜欢听爵士放松。",
+            interests = listOf("骑行", "爵士", "咖啡", "摄影"),
+            communicationStyle = "真诚、轻松、不端着",
+            lookingFor = "一起出发的户外搭子",
+            tags = listOf("骑行", "爵士", "咖啡"),
+            mutualLikeChance = 0.6f
+        ),
+        DemoProfile(
+            id = "p17",
+            nickname = "纸短情长",
+            age = 24,
+            gender = Gender.FEMALE,
+            city = "深圳",
+            bio = "手帐和手作爱好者，相信细碎的日子也值得被温柔记录。",
+            interests = listOf("手工", "花艺", "咖啡", "写作"),
+            communicationStyle = "偏爱文字交流",
+            lookingFor = "轻松自然、不端着的朋友",
+            tags = listOf("手工", "花艺", "写作"),
+            mutualLikeChance = 0.7f
+        ),
+        DemoProfile(
+            id = "p18",
+            nickname = "球场旁的树",
+            age = 28,
+            gender = Gender.MALE,
+            city = "杭州",
+            bio = "羽毛球周常局，也爱看话剧。想找固定球友和周末看展搭子。",
+            interests = listOf("羽毛球", "话剧", "电影", "健身"),
+            communicationStyle = "直球、坦诚直接",
+            lookingFor = "能互相督促的运动伙伴",
+            tags = listOf("羽毛球", "话剧", "健身"),
+            mutualLikeChance = 0.66f
+        )
+    )
+
+    fun byId(id: String): DemoProfile? = all.find { it.id == id }
+}
