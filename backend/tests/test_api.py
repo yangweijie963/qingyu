@@ -15,7 +15,7 @@ def test_health_and_cors(client):
     body = client.get("/health").json()
     assert body["status"] == "ok" and body["database"] == "sqlite" and body["cache"] == "memory"
     assert body["llm"] == "heuristic"
-    assert body["version"].startswith("3.")
+    assert body["version"].startswith("4.")
     healthz = client.get("/healthz").json()
     assert healthz["status"] == "ok" and healthz["version"] == body["version"]
     readyz = client.get("/readyz").json()

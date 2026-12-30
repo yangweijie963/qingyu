@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import Container, get_container, get_current_user, get_session
@@ -11,7 +11,7 @@ from app.schemas import (
     MessageList,
     MessageOut,
 )
-from app.services.chat import list_conversations, list_messages, mark_conversation_read, send_message
+from app.services.chat import list_conversations, list_messages, mark_conversation_read, send_image_message, send_message
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
@@ -52,6 +52,28 @@ async def post_message(
         client_msg_id=data.client_msg_id,
     )
     return message
+
+
+@router.post("/{conversation_id}/images", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
+async def post_image(
+    conversation_id: int,
+    file: UploadFile = File(..., description="JPEG / PNG / WebP 聊天图片"),
+    client_msg_id: str | None = Form(default=None),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    container: Container = Depends(get_container),
+):
+    raw = await file.read()
+    return await send_image_message(
+        session,
+        conversation_id,
+        user.id,
+        raw,
+        settings=container.settings,
+        manager=container.manager,
+        content_type=file.content_type,
+        client_msg_id=client_msg_id,
+    )
 
 
 @router.post("/{conversation_id}/read", response_model=MarkReadResponse)

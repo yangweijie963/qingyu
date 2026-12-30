@@ -45,6 +45,10 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         viewModelScope, SharingStarted.Eagerly, true
     )
 
+    val consentAccepted: StateFlow<Boolean> = repo.consentAcceptedFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, false
+    )
+
     private val _mediaBaseUrl = MutableStateFlow("")
     val mediaBaseUrl: StateFlow<String> = _mediaBaseUrl.asStateFlow()
 
@@ -100,6 +104,32 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setConsentAccepted(accepted: Boolean) {
+        viewModelScope.launch {
+            repo.setConsentAccepted(accepted)
+        }
+    }
+
+    fun addPhoto(bytes: ByteArray, mimeType: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { repo.addPhoto(bytes, mimeType) }
+                .onSuccess { _statusMessage.value = "照片已添加" }
+                .onFailure { _statusMessage.value = it.message ?: "照片上传失败" }
+            _busy.value = false
+        }
+    }
+
+    fun removePhoto(photoIdOrUrl: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { repo.removePhoto(photoIdOrUrl) }
+                .onSuccess { _statusMessage.value = "照片已删除" }
+                .onFailure { _statusMessage.value = it.message ?: "照片删除失败" }
+            _busy.value = false
         }
     }
 
@@ -228,6 +258,42 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         }
     }
 
+    fun sendSmsCode(phone: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repo.sendSmsCode(phone)
+            result.onSuccess { devCode ->
+                _statusMessage.value = if (!devCode.isNullOrBlank()) {
+                    "验证码已发送：$devCode"
+                } else {
+                    "验证码已发送"
+                }
+                onDone(true)
+            }.onFailure {
+                _statusMessage.value = it.message ?: "验证码发送失败"
+                onDone(false)
+            }
+            _busy.value = false
+        }
+    }
+
+    fun loginWithSms(phone: String, code: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repo.loginWithSms(phone, code)
+            result.onSuccess {
+                repo.saveOnlineSettings(it.copy(mode = AppMode.ONLINE))
+                _statusMessage.value = "登录成功"
+                refreshRecommendationsInternal(force = true)
+                onDone(true)
+            }.onFailure {
+                _statusMessage.value = it.message ?: "登录失败"
+                onDone(false)
+            }
+            _busy.value = false
+        }
+    }
+
     fun logout(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repo.logout()
@@ -238,6 +304,27 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
             _statusMessage.value = "已退出联机账号，回到本地演示"
             refreshRecommendationsInternal(force = true)
             onDone()
+        }
+    }
+
+    fun deleteAccount(onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repo.deleteAccount()
+            result.onSuccess {
+                val current = onlineSettings.value
+                repo.saveOnlineSettings(
+                    current.copy(mode = AppMode.LOCAL, accessToken = "", userId = "", username = "")
+                )
+                _statusMessage.value = "账号已注销"
+                _recommendations.value = emptyList()
+                refreshRecommendationsInternal(force = true)
+                onDone(true)
+            }.onFailure {
+                _statusMessage.value = it.message ?: "注销失败"
+                onDone(false)
+            }
+            _busy.value = false
         }
     }
 
@@ -325,6 +412,16 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         viewModelScope.launch {
             _busy.value = true
             runCatching { repo.sendMessage(matchId, text.trim()) }
+                .onFailure { _statusMessage.value = it.message }
+            _busy.value = false
+        }
+    }
+
+    fun sendImageMessage(matchId: String, bytes: ByteArray, mimeType: String) {
+        if (bytes.isEmpty()) return
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { repo.sendImageMessage(matchId, bytes, mimeType) }
                 .onFailure { _statusMessage.value = it.message }
             _busy.value = false
         }

@@ -5,6 +5,7 @@ from app.api.deps import Container, get_container, get_current_user, get_session
 from app.models import User
 from app.schemas import DailyMatchesResponse, MatchActionRequest, MatchActionResponse
 from app.services.matching import act_on_match, daily_matches
+from app.services.ratelimit import limit_match
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -17,6 +18,7 @@ async def get_daily(
     session: AsyncSession = Depends(get_session),
     container: Container = Depends(get_container),
 ):
+    await limit_match(container.cache, container.settings, user.id)
     return await daily_matches(
         session, user, container.settings, container.cache, container.llm, limit=limit, refresh=refresh
     )
@@ -30,4 +32,5 @@ async def match_action(
     session: AsyncSession = Depends(get_session),
     container: Container = Depends(get_container),
 ):
+    await limit_match(container.cache, container.settings, user.id)
     return await act_on_match(session, user, target_user_id, data.action, container.manager)

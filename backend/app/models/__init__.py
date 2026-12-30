@@ -27,14 +27,26 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
-    password_hash: Mapped[str] = mapped_column(String(128))
+    password_hash: Mapped[str] = mapped_column(String(128), default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     demo_auto_like: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Soft-delete marker (V4 account cancellation). Null means active.
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, default=None)
 
     profile: Mapped["Profile"] = relationship(
         back_populates="user", uselist=False, lazy="selectin", cascade="all, delete-orphan"
     )
+    photos: Mapped[list["ProfilePhoto"]] = relationship(
+        back_populates="user",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        order_by="ProfilePhoto.sort_order",
+    )
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
 
 
 class Profile(Base):
@@ -65,6 +77,29 @@ class Profile(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="profile")
+    # View-only gallery for serialization (owned by User.photos).
+    photos: Mapped[list["ProfilePhoto"]] = relationship(
+        "ProfilePhoto",
+        primaryjoin="Profile.user_id == foreign(ProfilePhoto.user_id)",
+        viewonly=True,
+        lazy="selectin",
+        order_by="ProfilePhoto.sort_order",
+    )
+
+
+class ProfilePhoto(Base):
+    """User life album photo (max 4 per user, separate from avatar)."""
+
+    __tablename__ = "profile_photos"
+    __table_args__ = (Index("ix_profile_photos_user", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(String(500))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="photos")
 
 
 class OnboardingSession(Base):
@@ -159,12 +194,16 @@ class Message(Base):
     __table_args__ = (
         Index("ix_messages_conversation", "conversation_id", "id"),
         UniqueConstraint("sender_id", "client_msg_id", name="uq_message_client_id"),
+        CheckConstraint("message_type IN ('text', 'image')", name="ck_message_type"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    content: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text, default="")
+    # V4: text (default, backward compatible) or image
+    message_type: Mapped[str] = mapped_column(String(16), default="text")
+    image_url: Mapped[str] = mapped_column(String(500), default="")
     client_msg_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -202,6 +241,7 @@ __all__ = [
     "Message",
     "OnboardingSession",
     "Profile",
+    "ProfilePhoto",
     "Recommendation",
     "Report",
     "User",

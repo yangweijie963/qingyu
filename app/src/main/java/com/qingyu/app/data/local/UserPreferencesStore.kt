@@ -32,8 +32,10 @@ class UserPreferencesStore(private val context: Context) {
         val BIO = stringPreferencesKey("bio")
         val TAGS = stringPreferencesKey("tags")
         val AVATAR_URL = stringPreferencesKey("avatar_url")
+        val PHOTOS = stringPreferencesKey("photos")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val CONSENT_ACCEPTED = booleanPreferencesKey("consent_accepted")
 
         val FILTER_CITY = stringPreferencesKey("filter_city")
         val SAME_CITY = booleanPreferencesKey("same_city")
@@ -70,12 +72,17 @@ class UserPreferencesStore(private val context: Context) {
             bio = p[Keys.BIO].orEmpty(),
             tags = decodeList(p[Keys.TAGS]),
             avatarUrl = p[Keys.AVATAR_URL]?.takeIf { it.isNotBlank() },
+            photos = decodeList(p[Keys.PHOTOS]),
             onboardingCompleted = p[Keys.ONBOARDING_DONE] ?: false
         )
     }
 
     val notificationsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { p ->
         p[Keys.NOTIFICATIONS_ENABLED] ?: true
+    }
+
+    val consentAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { p ->
+        p[Keys.CONSENT_ACCEPTED] ?: false
     }
 
     val filtersFlow: Flow<PreferenceFilters> = context.dataStore.data.map { p ->
@@ -133,6 +140,7 @@ class UserPreferencesStore(private val context: Context) {
             p[Keys.TAGS] = encodeList(persona.tags)
             val avatar = persona.avatarUrl?.trim().orEmpty()
             if (avatar.isBlank()) p.remove(Keys.AVATAR_URL) else p[Keys.AVATAR_URL] = avatar
+            p[Keys.PHOTOS] = encodeList(persona.photos)
             p[Keys.ONBOARDING_DONE] = persona.onboardingCompleted
         }
     }
@@ -140,6 +148,12 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveNotificationsEnabled(enabled: Boolean) {
         context.dataStore.edit { p ->
             p[Keys.NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveConsentAccepted(accepted: Boolean) {
+        context.dataStore.edit { p ->
+            p[Keys.CONSENT_ACCEPTED] = accepted
         }
     }
 
@@ -215,6 +229,55 @@ class UserPreferencesStore(private val context: Context) {
             p.remove(Keys.ACCESS_TOKEN)
             p.remove(Keys.USER_ID)
             p.remove(Keys.USERNAME)
+        }
+    }
+
+    suspend fun clearPersona() {
+        context.dataStore.edit { p ->
+            p.remove(Keys.NICKNAME)
+            p.remove(Keys.AGE)
+            p.remove(Keys.GENDER)
+            p.remove(Keys.CITY)
+            p.remove(Keys.INTERESTS)
+            p.remove(Keys.STYLE)
+            p.remove(Keys.LOOKING_FOR)
+            p.remove(Keys.BIO)
+            p.remove(Keys.TAGS)
+            p.remove(Keys.AVATAR_URL)
+            p.remove(Keys.PHOTOS)
+            p.remove(Keys.ONBOARDING_DONE)
+        }
+    }
+
+    /** Wipe local account data after logout / account deletion. Keeps device settings. */
+    suspend fun clearAllLocalData() {
+        context.dataStore.edit { p ->
+            p.remove(Keys.NICKNAME)
+            p.remove(Keys.AGE)
+            p.remove(Keys.GENDER)
+            p.remove(Keys.CITY)
+            p.remove(Keys.INTERESTS)
+            p.remove(Keys.STYLE)
+            p.remove(Keys.LOOKING_FOR)
+            p.remove(Keys.BIO)
+            p.remove(Keys.TAGS)
+            p.remove(Keys.AVATAR_URL)
+            p.remove(Keys.PHOTOS)
+            p.remove(Keys.ONBOARDING_DONE)
+            p.remove(Keys.FILTER_CITY)
+            p.remove(Keys.SAME_CITY)
+            p.remove(Keys.AGE_MIN)
+            p.remove(Keys.AGE_MAX)
+            p.remove(Keys.GENDER_PREF)
+            p.remove(Keys.DAILY_BATCH_DATE)
+            p.remove(Keys.DAILY_BATCH_IDS)
+            p.remove(Keys.DAILY_SHOWN_DATE)
+            p.remove(Keys.DAILY_SHOWN_IDS)
+            p.remove(Keys.DAILY_EXHAUSTED)
+            p.remove(Keys.ACCESS_TOKEN)
+            p.remove(Keys.USER_ID)
+            p.remove(Keys.USERNAME)
+            p.remove(Keys.CONSENT_ACCEPTED)
         }
     }
 

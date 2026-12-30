@@ -22,6 +22,7 @@ interface QingyuRepository {
     val onlineSettingsFlow: Flow<OnlineSettings>
     val matchesFlow: Flow<List<MatchSession>>
     val notificationsEnabledFlow: Flow<Boolean>
+    val consentAcceptedFlow: Flow<Boolean>
 
     fun observeMatch(matchId: String): Flow<MatchSession?>
     fun observeMessages(matchId: String): Flow<List<ChatMessage>>
@@ -32,9 +33,16 @@ interface QingyuRepository {
     suspend fun saveLlmConfig(config: LlmConfig)
     suspend fun saveOnlineSettings(settings: OnlineSettings)
     suspend fun setNotificationsEnabled(enabled: Boolean)
+    suspend fun setConsentAccepted(accepted: Boolean)
 
     /** Persist avatar locally and/or upload online. Returns displayable avatar URL/path. */
     suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String
+
+    /** Upload a life-album photo. Returns updated photo URLs/paths. */
+    suspend fun addPhoto(bytes: ByteArray, mimeType: String): List<String>
+
+    /** Remove a life-album photo by id or URL/path. Returns updated photo URLs/paths. */
+    suspend fun removePhoto(photoIdOrUrl: String): List<String>
 
     /** Mark a conversation as read (clears unread badge). */
     suspend fun markConversationRead(matchId: String)
@@ -61,13 +69,17 @@ interface QingyuRepository {
     suspend fun swipe(card: RecommendationCard, like: Boolean): SwipeResult
 
     suspend fun sendMessage(matchId: String, text: String): ChatMessage
+    suspend fun sendImageMessage(matchId: String, bytes: ByteArray, mimeType: String): ChatMessage
     suspend fun blockMatch(matchId: String)
     suspend fun reportMatch(matchId: String)
 
     /** Online auth — no-ops / errors in local mode implementations as documented. */
     suspend fun register(credentials: AuthCredentials): Result<OnlineSettings>
     suspend fun login(credentials: AuthCredentials): Result<OnlineSettings>
+    suspend fun sendSmsCode(phone: String): Result<String?>
+    suspend fun loginWithSms(phone: String, code: String): Result<OnlineSettings>
     suspend fun logout()
+    suspend fun deleteAccount(): Result<Unit>
     suspend fun syncProfileFromRemote(): Result<UserPersona>
 
     /** Connect / disconnect realtime channel (online only). */

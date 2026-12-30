@@ -14,8 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -33,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.qingyu.app.domain.model.RecommendationCard
 import com.qingyu.app.ui.components.AvatarBubble
 import com.qingyu.app.ui.components.PrimaryWarmButton
@@ -43,6 +49,7 @@ import com.qingyu.app.ui.components.SoftCard
 import com.qingyu.app.ui.components.TagRow
 import com.qingyu.app.ui.theme.CoralPeach
 import com.qingyu.app.ui.theme.InkBrown
+import com.qingyu.app.ui.theme.MutedBrown
 import com.qingyu.app.ui.theme.SoftBlush
 import com.qingyu.app.ui.theme.SunriseApricot
 import com.qingyu.app.ui.theme.WarmCream
@@ -131,6 +138,7 @@ fun HomeScreen(
                 items(recs, key = { it.profile.id }) { card ->
                     RecommendationCardView(
                         card = card,
+                        mediaBase = mediaBase,
                         avatarUrl = MediaUrls.resolve(mediaBase, card.profile.avatarUrl),
                         onLike = { vm.onLike(card) },
                         onSkip = { vm.onSkip(card) }
@@ -157,10 +165,12 @@ fun HomeScreen(
 @Composable
 private fun RecommendationCardView(
     card: RecommendationCard,
+    mediaBase: String,
     avatarUrl: String? = null,
     onLike: () -> Unit,
     onSkip: () -> Unit
 ) {
+    val photoUrls = card.profile.photos.mapNotNull { MediaUrls.resolve(mediaBase, it) }
     SoftCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -200,6 +210,10 @@ private fun RecommendationCardView(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+        if (photoUrls.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            PhotoPager(photoUrls)
         }
         Spacer(Modifier.height(12.dp))
         Text(card.profile.bio, style = MaterialTheme.typography.bodyLarge)
@@ -247,6 +261,48 @@ private fun RecommendationCardView(
                 onClick = onLike,
                 modifier = Modifier.weight(1.2f)
             )
+        }
+    }
+}
+
+@Composable
+private fun PhotoPager(photoUrls: List<String>) {
+    val pagerState = rememberPagerState(pageCount = { photoUrls.size })
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(16.dp))
+        ) { page ->
+            AsyncImage(
+                model = photoUrls[page],
+                contentDescription = "生活照 ${page + 1}",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        if (photoUrls.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                photoUrls.indices.forEach { index ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (index == pagerState.currentPage) 8.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index == pagerState.currentPage) CoralPeach
+                                else MutedBrown.copy(alpha = 0.35f)
+                            )
+                    )
+                }
+            }
         }
     }
 }

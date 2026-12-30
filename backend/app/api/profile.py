@@ -8,6 +8,7 @@ from app.schemas import OnboardingRequest, OnboardingResponse, ProfileOut, Profi
 from app.services.avatar import ALLOWED_CONTENT_TYPES, save_avatar
 from app.services.matching import invalidate_matches
 from app.services.onboarding import onboarding_chat
+from app.services.photos import add_photo, delete_photo
 from app.services.profile import apply_profile_update, profile_out
 
 router = APIRouter(tags=["profile"])
@@ -25,7 +26,7 @@ async def update_profile(
     session: AsyncSession = Depends(get_session),
     container: Container = Depends(get_container),
 ):
-    profile = apply_profile_update(user.profile, data)
+    profile = apply_profile_update(user.profile, data, container.settings)
     await session.commit()
     await invalidate_matches(container.cache, container.settings, user.id)
     return profile_out(profile)
@@ -45,6 +46,33 @@ async def upload_avatar(
     await save_avatar(user.profile, raw, container.settings)
     await session.commit()
     return profile_out(user.profile)
+
+
+@router.post("/profile/photos", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
+async def upload_photo(
+    file: UploadFile = File(..., description="JPEG / PNG / WebP 生活照"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    container: Container = Depends(get_container),
+):
+    raw = await file.read()
+    return await add_photo(
+        session,
+        user,
+        raw,
+        container.settings,
+        content_type=file.content_type,
+    )
+
+
+@router.delete("/profile/photos/{photo_id}", response_model=ProfileOut)
+async def remove_photo(
+    photo_id: int,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    container: Container = Depends(get_container),
+):
+    return await delete_photo(session, user, photo_id, container.settings)
 
 
 @router.post("/onboarding/chat", response_model=OnboardingResponse, tags=["onboarding"])

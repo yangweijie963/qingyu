@@ -13,13 +13,29 @@ from app.models import Conversation, Message, Profile, User
 from app.schemas import ConversationOut, MessageList, MessageOut
 from app.services import heuristic
 from app.services.llm import LLMClient
+from app.services.media import save_chat_image, validate_content_type
+from app.services.moderation import assert_clean_text
 from app.services.profile import public_profile
 from app.services.safety import blocked_ids, is_blocked_between
 from app.ws.manager import ConnectionManager
 
+IMAGE_PREVIEW = "[图片]"
+
+
+def message_preview(message: Message | None, fallback: str = "") -> str:
+    if message is None:
+        return fallback
+    if (message.message_type or "text") == "image":
+        return IMAGE_PREVIEW
+    return message.content or fallback
+
 
 def message_out(message: Message, viewer_id: int | None = None) -> MessageOut:
     out = MessageOut.model_validate(message)
+    if not out.message_type:
+        out.message_type = "text"
+    if out.message_type == "image" and not out.content:
+        out.content = IMAGE_PREVIEW
     out.sender_is_me = viewer_id is not None and message.sender_id == viewer_id
     return out
 
@@ -35,6 +51,8 @@ def message_event(message: MessageOut, kind: str = "new_message") -> dict:
         "conversation_id": message.conversation_id,
         "message_id": message.id,
         "content": message.content,
+        "message_type": message.message_type,
+        "image_url": message.image_url,
         "sender_id": message.sender_id,
         "created_at": message.created_at,
         "client_msg_id": message.client_msg_id,
@@ -82,7 +100,7 @@ async def conversation_out(session: AsyncSession, conversation: Conversation, vi
         match_reason=conversation.match_reason,
         created_at=conversation.created_at,
         last_message_at=conversation.last_message_at,
-        last_message_preview=last.content if last else conversation.icebreaker,
+        last_message_preview=message_preview(last, conversation.icebreaker),
         last_message=message_out(last, viewer_id) if last else None,
         unread_count=await unread_count_for(session, conversation, viewer_id),
     )
@@ -167,7 +185,14 @@ async def list_messages(
 
 
 async def _store_message(
-    session: AsyncSession, conversation: Conversation, sender_id: int, content: str, client_msg_id: str | None
+    session: AsyncSession,
+    conversation: Conversation,
+    sender_id: int,
+    content: str,
+    client_msg_id: str | None,
+    *,
+    message_type: str = "text",
+    image_url: str = "",
 ) -> tuple[Message, bool]:
     if client_msg_id:
         existing = (
@@ -181,8 +206,13 @@ async def _store_message(
             return existing, False
     now = utcnow()
     message = Message(
-        conversation_id=conversation.id, sender_id=sender_id, content=content,
-        client_msg_id=client_msg_id or None, created_at=now,
+        conversation_id=conversation.id,
+        sender_id=sender_id,
+        content=content,
+        message_type=message_type or "text",
+        image_url=image_url or "",
+        client_msg_id=client_msg_id or None,
+        created_at=now,
     )
     session.add(message)
     conversation.last_message_at = now
@@ -213,11 +243,12 @@ async def send_message(
     client_msg_id: str | None = None,
     origin: str | None = None,
 ) -> tuple[MessageOut, MessageOut | None]:
-    """Persist a message, push it to both members and optionally add a demo reply.
+    """Persist a text message, push it to both members and optionally add a demo reply.
 
     Returns (message, demo_reply). The caller is responsible for delivering the
     demo reply to `origin` when `origin` is excluded from the broadcast.
     """
+    content = assert_clean_text(content, settings, field="消息", code="message_blocked")
     conversation = await get_member_conversation(session, conversation_id, sender_id)
     peer_id = conversation.peer_of(sender_id)
     if client_msg_id:
@@ -263,7 +294,13 @@ async def send_message(
         reply_text = await llm.chat(
             f"你在扮演社交应用里的用户「{p.nickname}」，{p.age}岁，在{p.city}。简介：{p.bio}"
             f"兴趣：{'、'.join(p.interests)}。沟通风格：{p.communication_style}。用简体中文自然回复，不超过 60 字。",
-            [{"role": "assistant" if m.sender_id == peer_id else "user", "content": m.content} for m in reversed(history)],
+            [
+                {
+                    "role": "assistant" if m.sender_id == peer_id else "user",
+                    "content": m.content if (m.message_type or "text") == "text" else IMAGE_PREVIEW,
+                }
+                for m in reversed(history)
+            ],
             max_tokens=160,
         )
     reply_text = (reply_text or heuristic.demo_reply(peer.profile, conversation.icebreaker, content, count))[:2000]
@@ -271,6 +308,37 @@ async def send_message(
     reply_out = message_out(reply)
     await manager.push([sender_id], message_event(reply_out, "new_message"), origin)
     return out, reply_out
+
+
+async def send_image_message(
+    session: AsyncSession,
+    conversation_id: int,
+    sender_id: int,
+    raw: bytes,
+    *,
+    settings: Settings,
+    manager: ConnectionManager,
+    content_type: str | None = None,
+    client_msg_id: str | None = None,
+) -> MessageOut:
+    """Upload, persist and broadcast an image chat message."""
+    validate_content_type(content_type)
+    conversation = await get_member_conversation(session, conversation_id, sender_id)
+    peer_id = conversation.peer_of(sender_id)
+    image_url = save_chat_image(raw, settings, conversation_id=conversation_id, sender_id=sender_id)
+    message, created = await _store_message(
+        session,
+        conversation,
+        sender_id,
+        IMAGE_PREVIEW,
+        client_msg_id,
+        message_type="image",
+        image_url=image_url,
+    )
+    out = message_out(message, sender_id)
+    if created:
+        await manager.push([sender_id, peer_id], message_event(out, "new_message"))
+    return out
 
 
 async def mark_conversation_read(

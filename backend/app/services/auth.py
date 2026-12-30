@@ -77,7 +77,7 @@ def token_response(user: User, settings: Settings) -> TokenResponse:
 
 async def get_user_by_token(session: AsyncSession, token: str, settings: Settings) -> User:
     user = await session.get(User, decode_access_token(token, settings))
-    if user is None:
+    if user is None or user.is_deleted:
         raise unauthorized("用户不存在，请重新登录", "user_missing")
     return user
 
@@ -137,10 +137,17 @@ async def authenticate(session: AsyncSession, data: LoginRequest) -> User:
     identifiers = data.identifiers
     candidates = (
         await session.execute(
-            select(User).where(or_(User.username.in_(identifiers), User.phone.in_(identifiers))).limit(4)
+            select(User)
+            .where(
+                User.deleted_at.is_(None),
+                or_(User.username.in_(identifiers), User.phone.in_(identifiers)),
+            )
+            .limit(4)
         )
     ).scalars().all()
     for user in candidates:
+        if user.is_deleted or not user.password_hash:
+            continue
         if not user.is_demo and await asyncio.to_thread(verify_password, data.password, user.password_hash):
             return user
     raise unauthorized("账号或密码错误", "invalid_credentials")

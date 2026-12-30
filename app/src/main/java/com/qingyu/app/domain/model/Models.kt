@@ -23,6 +23,7 @@ data class UserPersona(
     val bio: String = "",
     val tags: List<String> = emptyList(),
     val avatarUrl: String? = null,
+    val photos: List<String> = emptyList(),
     val onboardingCompleted: Boolean = false
 )
 
@@ -46,6 +47,7 @@ data class DemoProfile(
     val lookingFor: String,
     val tags: List<String>,
     val avatarUrl: String? = null,
+    val photos: List<String> = emptyList(),
     /** Probability this demo user will mutual-like the current user (0..1). */
     val mutualLikeChance: Float = 0.55f
 )
@@ -79,7 +81,9 @@ data class ChatMessage(
     val matchId: String,
     val senderIsMe: Boolean,
     val content: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val messageType: String = "text",
+    val imageUrl: String? = null
 )
 
 data class LlmConfig(

@@ -133,6 +133,42 @@ class LoginRequest(BaseModel):
         return self
 
 
+class SmsSendRequest(BaseModel):
+    phone: str
+
+    @model_validator(mode="after")
+    def _check_phone(self) -> "SmsSendRequest":
+        self.phone = (self.phone or "").strip().replace(" ", "")
+        if not PHONE_RE.match(self.phone):
+            raise ValueError("手机号格式不正确")
+        return self
+
+
+class SmsSendResponse(BaseModel):
+    phone: str
+    expires_in: int
+    resend_after: int
+    provider: str = "console"
+    message: str = "验证码已发送"
+    # Only populated in local/dev for easier client联调.
+    dev_code: str | None = None
+
+
+class SmsLoginRequest(BaseModel):
+    phone: str
+    code: str = Field(min_length=4, max_length=8)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SmsLoginRequest":
+        self.phone = (self.phone or "").strip().replace(" ", "")
+        self.code = (self.code or "").strip()
+        if not PHONE_RE.match(self.phone):
+            raise ValueError("手机号格式不正确")
+        if not self.code.isdigit():
+            raise ValueError("验证码格式不正确")
+        return self
+
+
 class UserOut(ORMModel):
     id: Id
     username: str = ""
@@ -150,6 +186,11 @@ class TokenResponse(BaseModel):
     user_id: Id
     username: str = ""
     user: UserOut
+
+
+class AccountDeleteResponse(BaseModel):
+    deleted: bool = True
+    message: str = "账号已注销，相关数据已清理"
 
 
 # ---------- Profile ----------
@@ -173,6 +214,13 @@ def _empty_avatar_to_none(value):
 AvatarUrl = Annotated[str | None, BeforeValidator(_empty_avatar_to_none)]
 
 
+class PhotoOut(ORMModel):
+    id: Id
+    url: str
+    sort_order: int = 0
+    created_at: Millis = 0
+
+
 class PublicProfile(ORMModel):
     user_id: Id
     nickname: str
@@ -187,6 +235,7 @@ class PublicProfile(ORMModel):
     looking_for: str
     preference_summary: str
     avatar_url: AvatarUrl = None
+    photos: list[PhotoOut] = Field(default_factory=list)
 
 
 class ProfileOut(PublicProfile):
@@ -357,7 +406,9 @@ class MessageOut(ORMModel):
     id: Id
     conversation_id: Id
     sender_id: Id
-    content: str
+    content: str = ""
+    message_type: Literal["text", "image"] = "text"
+    image_url: AvatarUrl = None
     client_msg_id: str | None = None
     created_at: Millis
     sender_is_me: bool = False
