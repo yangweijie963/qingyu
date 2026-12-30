@@ -21,6 +21,7 @@ interface QingyuRepository {
     val llmConfigFlow: Flow<LlmConfig>
     val onlineSettingsFlow: Flow<OnlineSettings>
     val matchesFlow: Flow<List<MatchSession>>
+    val notificationsEnabledFlow: Flow<Boolean>
 
     fun observeMatch(matchId: String): Flow<MatchSession?>
     fun observeMessages(matchId: String): Flow<List<ChatMessage>>
@@ -30,6 +31,13 @@ interface QingyuRepository {
     suspend fun saveFilters(filters: PreferenceFilters)
     suspend fun saveLlmConfig(config: LlmConfig)
     suspend fun saveOnlineSettings(settings: OnlineSettings)
+    suspend fun setNotificationsEnabled(enabled: Boolean)
+
+    /** Persist avatar locally and/or upload online. Returns displayable avatar URL/path. */
+    suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String
+
+    /** Mark a conversation as read (clears unread badge). */
+    suspend fun markConversationRead(matchId: String)
 
     suspend fun completeOnboarding(nickname: String, turns: List<OnboardingTurn>): UserPersona
     suspend fun resetOnboardingForRefresh()
@@ -67,4 +75,7 @@ interface QingyuRepository {
     fun disconnectRealtime()
 
     suspend fun resetSwipesForDemo()
+
+    /** Absolute or resolvable media base (online backend URL, or empty for local). */
+    suspend fun mediaBaseUrl(): String
 }

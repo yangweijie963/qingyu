@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,11 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.qingyu.app.domain.model.ChatMessage
+import com.qingyu.app.ui.components.AvatarBubble
 import com.qingyu.app.ui.theme.CoralPeach
 import com.qingyu.app.ui.theme.SoftBlush
 import com.qingyu.app.ui.theme.SunriseApricot
 import com.qingyu.app.ui.theme.WarmCream
 import com.qingyu.app.ui.vm.AppViewModel
+import com.qingyu.app.util.ActiveChatTracker
+import com.qingyu.app.util.MediaUrls
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,13 +67,24 @@ fun ChatScreen(
     val messagesFlow = remember(matchId) { vm.observeMessages(matchId) }
     val match by matchFlow.collectAsState()
     val messages by messagesFlow.collectAsState()
+    val mediaBase by vm.mediaBaseUrl.collectAsState()
     var input by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val busy by vm.busy.collectAsState()
 
+    DisposableEffect(matchId) {
+        ActiveChatTracker.openMatchId = matchId
+        onDispose { ActiveChatTracker.openMatchId = null }
+    }
+
+    LaunchedEffect(matchId) {
+        vm.markConversationRead(matchId)
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+        vm.markConversationRead(matchId)
     }
 
     Scaffold(
@@ -77,14 +92,24 @@ fun ChatScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(match?.peerNickname ?: "聊天")
-                        match?.let {
-                            Text(
-                                "${it.peerAge} · ${it.peerCity}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AvatarBubble(
+                            name = match?.peerNickname ?: "遇",
+                            avatarUrl = MediaUrls.resolve(mediaBase, match?.peerAvatarUrl),
+                            size = 36.dp
+                        )
+                        Column {
+                            Text(match?.peerNickname ?: "聊天")
+                            match?.let {
+                                Text(
+                                    "${it.peerAge} · ${it.peerCity}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 },

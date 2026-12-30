@@ -57,6 +57,7 @@ services:
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
       DEMO_AUTO_LIKE: ${DEMO_AUTO_LIKE:-true}
       DEMO_AUTO_REPLY: ${DEMO_AUTO_REPLY:-true}
+      UPLOAD_DIR: /srv/data/uploads
     volumes:
       - backend_data:/srv/data
     ports:

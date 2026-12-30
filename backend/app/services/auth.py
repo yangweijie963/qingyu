@@ -52,11 +52,13 @@ def decode_access_token(token: str, settings: Settings) -> int:
 
 def user_out(user: User) -> UserOut:
     profile = user.profile
+    avatar = (profile.avatar_url or "").strip() if profile else ""
     return UserOut(
         id=user.id,
         username=user.username or user.phone or "",
         phone=user.phone,
         nickname=profile.nickname if profile else "",
+        avatar_url=avatar or None,
         onboarding_completed=bool(profile and profile.onboarding_completed),
         created_at=user.created_at,
     )

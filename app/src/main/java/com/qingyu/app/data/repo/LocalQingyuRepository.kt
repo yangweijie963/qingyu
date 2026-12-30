@@ -1,5 +1,6 @@
 package com.qingyu.app.data.repo
 
+import android.content.Context
 import com.qingyu.app.data.ai.LlmApiClient
 import com.qingyu.app.data.ai.LocalAiEngine
 import com.qingyu.app.data.demo.DemoProfiles
@@ -22,10 +23,12 @@ import com.qingyu.app.domain.model.OnlineSettings
 import com.qingyu.app.domain.model.PreferenceFilters
 import com.qingyu.app.domain.model.RecommendationCard
 import com.qingyu.app.domain.model.UserPersona
+import com.qingyu.app.util.ActiveChatTracker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +36,7 @@ import java.util.Locale
 class LocalQingyuRepository(
     private val db: AppDatabase,
     private val prefs: UserPreferencesStore,
+    private val appContext: Context? = null,
     private val llm: LlmApiClient = LlmApiClient()
 ) : QingyuRepository {
 
@@ -40,6 +44,7 @@ class LocalQingyuRepository(
     override val filtersFlow: Flow<PreferenceFilters> = prefs.filtersFlow
     override val llmConfigFlow: Flow<LlmConfig> = prefs.llmConfigFlow
     override val onlineSettingsFlow: Flow<OnlineSettings> = prefs.onlineSettingsFlow
+    override val notificationsEnabledFlow: Flow<Boolean> = prefs.notificationsEnabledFlow
 
     override val matchesFlow: Flow<List<MatchSession>> =
         db.matchDao().observeAll().map { list ->
@@ -71,6 +76,29 @@ class LocalQingyuRepository(
     override suspend fun saveFilters(filters: PreferenceFilters) = prefs.saveFilters(filters)
     override suspend fun saveLlmConfig(config: LlmConfig) = prefs.saveLlmConfig(config)
     override suspend fun saveOnlineSettings(settings: OnlineSettings) = prefs.saveOnlineSettings(settings)
+    override suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.saveNotificationsEnabled(enabled)
+
+    override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String {
+        val ctx = appContext ?: throw IllegalStateException("本地头像需要应用上下文")
+        val dir = File(ctx.filesDir, "avatars").apply { mkdirs() }
+        val ext = when {
+            mimeType.contains("png") -> "png"
+            mimeType.contains("webp") -> "webp"
+            else -> "jpg"
+        }
+        val file = File(dir, "me.$ext")
+        file.writeBytes(imageBytes)
+        val path = file.absolutePath
+        val current = prefs.personaFlow.first()
+        prefs.savePersona(current.copy(avatarUrl = path))
+        return path
+    }
+
+    override suspend fun markConversationRead(matchId: String) {
+        db.matchDao().clearUnread(matchId)
+    }
+
+    override suspend fun mediaBaseUrl(): String = ""
 
     override suspend fun nextOnboardingAssistantReply(
         nickname: String,
@@ -320,7 +348,12 @@ class LocalQingyuRepository(
             createdAt = replyAt
         )
         db.messageDao().insert(reply.toEntity())
-        db.matchDao().updatePreview(matchId, replyText, replyAt)
+        if (ActiveChatTracker.openMatchId == matchId) {
+            db.matchDao().updatePreview(matchId, replyText, replyAt)
+            db.matchDao().clearUnread(matchId)
+        } else {
+            db.matchDao().updatePreviewAndBumpUnread(matchId, replyText, replyAt, delta = 1)
+        }
         return outgoing
     }
 
@@ -391,13 +424,15 @@ class LocalQingyuRepository(
         peerNickname = peerNickname,
         peerAge = peerAge,
         peerCity = peerCity,
+        peerAvatarUrl = peerAvatarUrl,
         icebreaker = icebreaker,
         matchReason = matchReason,
         createdAt = createdAt,
         blocked = blocked,
         reported = reported,
         lastMessagePreview = lastMessagePreview,
-        lastMessageAt = lastMessageAt
+        lastMessageAt = lastMessageAt,
+        unreadCount = unreadCount
     )
 
     private fun MatchSession.toEntity() = MatchEntity(
@@ -406,13 +441,15 @@ class LocalQingyuRepository(
         peerNickname = peerNickname,
         peerAge = peerAge,
         peerCity = peerCity,
+        peerAvatarUrl = peerAvatarUrl,
         icebreaker = icebreaker,
         matchReason = matchReason,
         createdAt = createdAt,
         blocked = blocked,
         reported = reported,
         lastMessagePreview = lastMessagePreview,
-        lastMessageAt = lastMessageAt
+        lastMessageAt = lastMessageAt,
+        unreadCount = unreadCount
     )
 
     private fun ChatMessage.toEntity() = MessageEntity(

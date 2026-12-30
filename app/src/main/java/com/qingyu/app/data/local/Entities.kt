@@ -10,13 +10,15 @@ data class MatchEntity(
     val peerNickname: String,
     val peerAge: Int,
     val peerCity: String,
+    val peerAvatarUrl: String? = null,
     val icebreaker: String,
     val matchReason: String,
     val createdAt: Long,
     val blocked: Boolean = false,
     val reported: Boolean = false,
     val lastMessagePreview: String = "",
-    val lastMessageAt: Long = 0L
+    val lastMessageAt: Long = 0L,
+    val unreadCount: Int = 0
 )
 
 @Entity(tableName = "messages")

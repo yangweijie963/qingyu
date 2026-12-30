@@ -41,6 +41,13 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         viewModelScope, SharingStarted.Eagerly, emptyList()
     )
 
+    val notificationsEnabled: StateFlow<Boolean> = repo.notificationsEnabledFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, true
+    )
+
+    private val _mediaBaseUrl = MutableStateFlow("")
+    val mediaBaseUrl: StateFlow<String> = _mediaBaseUrl.asStateFlow()
+
     private val _recommendations = MutableStateFlow<List<RecommendationCard>>(emptyList())
     val recommendations: StateFlow<List<RecommendationCard>> = _recommendations.asStateFlow()
 
@@ -68,9 +75,37 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
             _bootstrapped.value = true
             refreshRecommendationsInternal(force = false)
             val settings = repo.onlineSettingsFlow.first()
+            _mediaBaseUrl.value = repo.mediaBaseUrl()
             if (settings.canUseOnline) {
                 repo.ensureRealtimeConnected()
             }
+        }
+        viewModelScope.launch {
+            repo.onlineSettingsFlow.collect {
+                _mediaBaseUrl.value = repo.mediaBaseUrl()
+            }
+        }
+    }
+
+    fun updateAvatar(bytes: ByteArray, mimeType: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { repo.updateAvatar(bytes, mimeType) }
+                .onSuccess { _statusMessage.value = "头像已更新" }
+                .onFailure { _statusMessage.value = it.message ?: "头像更新失败" }
+            _busy.value = false
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun markConversationRead(matchId: String) {
+        viewModelScope.launch {
+            runCatching { repo.markConversationRead(matchId) }
         }
     }
 

@@ -15,6 +15,11 @@ def test_health_and_cors(client):
     body = client.get("/health").json()
     assert body["status"] == "ok" and body["database"] == "sqlite" and body["cache"] == "memory"
     assert body["llm"] == "heuristic"
+    assert body["version"].startswith("3.")
+    healthz = client.get("/healthz").json()
+    assert healthz["status"] == "ok" and healthz["version"] == body["version"]
+    readyz = client.get("/readyz").json()
+    assert readyz["status"] == "ready" and readyz["database"] == "sqlite"
     response = client.options(
         f"{API}/auth/login",
         headers={"Origin": "http://10.0.2.2:8000", "Access-Control-Request-Method": "POST"},

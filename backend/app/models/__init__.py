@@ -128,12 +128,30 @@ class Conversation(Base):
     match_reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_message_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Per-participant read cursor (last read message id). 0 means nothing read yet.
+    user_a_last_read_msg_id: Mapped[int] = mapped_column(Integer, default=0)
+    user_b_last_read_msg_id: Mapped[int] = mapped_column(Integer, default=0)
 
     def peer_of(self, user_id: int) -> int:
         return self.user_b_id if user_id == self.user_a_id else self.user_a_id
 
     def has_member(self, user_id: int) -> bool:
         return user_id in (self.user_a_id, self.user_b_id)
+
+    def last_read_msg_id_of(self, user_id: int) -> int:
+        if user_id == self.user_a_id:
+            return self.user_a_last_read_msg_id
+        if user_id == self.user_b_id:
+            return self.user_b_last_read_msg_id
+        raise ValueError("user is not a conversation member")
+
+    def set_last_read_msg_id(self, user_id: int, message_id: int) -> None:
+        if user_id == self.user_a_id:
+            self.user_a_last_read_msg_id = max(self.user_a_last_read_msg_id, message_id)
+        elif user_id == self.user_b_id:
+            self.user_b_last_read_msg_id = max(self.user_b_last_read_msg_id, message_id)
+        else:
+            raise ValueError("user is not a conversation member")
 
 
 class Message(Base):
