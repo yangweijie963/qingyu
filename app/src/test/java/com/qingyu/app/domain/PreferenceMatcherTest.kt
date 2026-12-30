@@ -40,15 +40,49 @@ class PreferenceMatcherTest {
         )
         assertThat(ranked).isNotEmpty()
         assertThat(ranked.size).isAtMost(5)
-        // Top result should score reasonably high
-        assertThat(ranked.first().matchScore).isGreaterThan(30f)
-        // Hangzhou coffee/reading profiles should appear near top
-        val topCities = ranked.take(3).map { it.profile.city }
-        assertThat(topCities).contains("杭州")
+        // Featured display scores live in the「精选同频」band
+        assertThat(ranked.first().matchScore).isAtLeast(68f)
+        assertThat(ranked.first().matchScore).isAtMost(96f)
         ranked.forEach { card ->
+            assertThat(card.matchScore).isAtLeast(68f)
+            assertThat(card.matchScore).isAtMost(96f)
             assertThat(card.matchReason).isNotEmpty()
             assertThat(card.icebreaker).isNotEmpty()
         }
+        // Hangzhou coffee/reading profiles should appear near top
+        val topCities = ranked.take(3).map { it.profile.city }
+        assertThat(topCities).contains("杭州")
+    }
+
+    @Test
+    fun featuredMatchScore_mapsIntoFeaturedBandAndPreservesOrder() {
+        val low = PreferenceMatcher.featuredMatchScore(10f)
+        val mid = PreferenceMatcher.featuredMatchScore(50f)
+        val high = PreferenceMatcher.featuredMatchScore(90f)
+        assertThat(low).isAtLeast(68f)
+        assertThat(high).isAtMost(96f)
+        assertThat(mid).isGreaterThan(low)
+        assertThat(high).isGreaterThan(mid)
+        assertThat(PreferenceMatcher.featuredMatchScore(0f)).isEqualTo(68f)
+        assertThat(PreferenceMatcher.featuredMatchScore(100f)).isEqualTo(96f)
+    }
+
+    @Test
+    fun extractPersonaFromConversation_keepsInterestsWhenHeuristicFindsNone() {
+        val existing = persona.copy(
+            interests = listOf("咖啡", "徒步"),
+            tags = listOf("咖啡", "徒步"),
+            bio = "最近在关注：咖啡、徒步。"
+        )
+        val extracted = PreferenceMatcher.extractPersonaFromConversation(
+            nickname = "阿柚",
+            answers = listOf("今天天气不错，随便聊聊"),
+            existing = existing
+        )
+        assertThat(extracted.interests).containsExactly("咖啡", "徒步").inOrder()
+        assertThat(extracted.tags).containsAtLeast("咖啡", "徒步")
+        assertThat(extracted.bio).contains("咖啡")
+        assertThat(extracted.bio).contains("徒步")
     }
 
     @Test

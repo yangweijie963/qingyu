@@ -1,20 +1,20 @@
 package com.qingyu.app.ui.profile
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +46,14 @@ fun EditPersonaScreen(
 ) {
     var nickname by remember { mutableStateOf(persona.nickname) }
     var age by remember { mutableStateOf(persona.age.toString()) }
-    var gender by remember { mutableStateOf(persona.gender.label) }
+    var gender by remember {
+        mutableStateOf(
+            when (persona.gender) {
+                Gender.MALE, Gender.FEMALE, Gender.OTHER -> persona.gender
+                else -> Gender.OTHER
+            }
+        )
+    }
     var city by remember { mutableStateOf(persona.city) }
     var interests by remember { mutableStateOf(persona.interests.joinToString("、")) }
     var style by remember { mutableStateOf(persona.communicationStyle) }
@@ -77,7 +84,16 @@ fun EditPersonaScreen(
         ) {
             Field("昵称", nickname) { nickname = it }
             Field("年龄", age) { age = it.filter(Char::isDigit).take(2) }
-            Field("性别（男/女/其他）", gender) { gender = it }
+            Text("性别", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Gender.FEMALE, Gender.MALE, Gender.OTHER).forEach { option ->
+                    FilterChip(
+                        selected = gender == option,
+                        onClick = { gender = option },
+                        label = { Text(option.label) }
+                    )
+                }
+            }
             Field("城市", city) { city = it }
             Field("兴趣（顿号分隔）", interests) { interests = it }
             Field("沟通风格", style) { style = it }
@@ -90,7 +106,7 @@ fun EditPersonaScreen(
                     persona.copy(
                         nickname = nickname.ifBlank { persona.nickname },
                         age = age.toIntOrNull() ?: persona.age,
-                        gender = Gender.fromLabel(gender),
+                        gender = gender,
                         city = city.trim(),
                         interests = interestList,
                         communicationStyle = style.trim(),

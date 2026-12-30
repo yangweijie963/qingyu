@@ -2,6 +2,7 @@ package com.qingyu.app.ui
 
 import android.app.Activity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -100,8 +101,11 @@ fun QingyuRoot(repository: QingyuRepository) {
         if (persona.onboardingCompleted) Routes.MAIN else Routes.WELCOME
     }
 
+    // Root Scaffold must not consume system bar insets — child screens / nested
+    // Scaffolds each apply statusBarsPadding / TopAppBar insets exactly once.
     Scaffold(
         containerColor = WarmCream,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { scaffoldPadding ->
         NavHost(
@@ -122,9 +126,15 @@ fun QingyuRoot(repository: QingyuRepository) {
                 )
             }
             composable(Routes.ONBOARDING) {
+                val canGoBack = navController.previousBackStackEntry != null
                 OnboardingScreen(
                     nickname = persona.nickname.ifBlank { "轻遇旅人" },
                     vm = vm,
+                    onBack = if (canGoBack) {
+                        { navController.popBackStack() }
+                    } else {
+                        null
+                    },
                     onFinished = { turns ->
                         vm.completeOnboarding(persona.nickname.ifBlank { "轻遇旅人" }, turns) {
                             navController.navigate(Routes.PERSONA_REVIEW) {
@@ -280,6 +290,9 @@ private fun MainTabs(
 
     Scaffold(
         containerColor = WarmCream,
+        // Only apply bottomBar height via padding; status bars are handled once
+        // by each tab screen (statusBarsPadding), avoiding double top insets.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             NavigationBar(containerColor = WarmCream) {
                 tabs.forEach { tab ->

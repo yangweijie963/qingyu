@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -91,6 +97,9 @@ fun ChatScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val canSend = !busy && match?.blocked != true
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val hasMessages = messages.isNotEmpty()
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -114,13 +123,17 @@ fun ChatScreen(
         vm.markConversationRead(matchId)
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, imeBottom) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
         vm.markConversationRead(matchId)
     }
 
     Scaffold(
         containerColor = WarmCream,
+        // TopAppBar owns status-bar insets; content owns IME + nav bars once.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -154,7 +167,11 @@ fun ChatScreen(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        containerColor = WarmCream
+                    ) {
                         DropdownMenuItem(
                             text = { Text("拉黑") },
                             onClick = {
@@ -179,34 +196,16 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
         ) {
             match?.let { session ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SunriseApricot.copy(alpha = 0.5f))
-                        .padding(12.dp)
-                ) {
-                    Column {
-                        Text("破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
-                        Spacer(Modifier.height(4.dp))
-                        Text(session.icebreaker, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(CoralPeach.copy(alpha = 0.15f))
-                                .clickable {
-                                    vm.sendMessage(matchId, session.icebreaker)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("一键发送破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
-                        }
-                    }
+                if (hasMessages) {
+                    CompactIcebreakerBar(icebreaker = session.icebreaker)
+                } else {
+                    ExpandedIcebreakerCard(
+                        icebreaker = session.icebreaker,
+                        onSend = { vm.sendMessage(matchId, session.icebreaker) }
+                    )
                 }
             }
 
@@ -215,7 +214,12 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 16.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
@@ -230,7 +234,7 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -297,6 +301,65 @@ fun ChatScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ExpandedIcebreakerCard(
+    icebreaker: String,
+    onSend: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SunriseApricot.copy(alpha = 0.5f))
+            .padding(12.dp)
+    ) {
+        Column {
+            Text("破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
+            Spacer(Modifier.height(4.dp))
+            Text(icebreaker, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(CoralPeach.copy(alpha = 0.15f))
+                    .clickable(onClick = onSend)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("一键发送破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactIcebreakerBar(icebreaker: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SunriseApricot.copy(alpha = 0.4f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "共同话题",
+            style = MaterialTheme.typography.labelMedium,
+            color = CoralPeach
+        )
+        Text(
+            icebreaker,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

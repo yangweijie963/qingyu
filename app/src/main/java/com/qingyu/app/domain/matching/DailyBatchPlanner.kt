@@ -26,11 +26,12 @@ object DailyBatchPlanner {
             .mapNotNull(poolById)
             .filter { it.id !in excludedIds }
             .map { profile ->
-                val score = PreferenceMatcher.score(profile, persona, filters)
+                val raw = PreferenceMatcher.score(profile, persona, filters)
+                val featured = PreferenceMatcher.featuredMatchScore(raw)
                 RecommendationCard(
                     profile = profile,
-                    matchScore = score,
-                    matchReason = PreferenceMatcher.buildMatchReason(profile, persona, filters, score),
+                    matchScore = featured,
+                    matchReason = PreferenceMatcher.buildMatchReason(profile, persona, filters, featured),
                     icebreaker = PreferenceMatcher.buildIcebreaker(profile, persona)
                 )
             }

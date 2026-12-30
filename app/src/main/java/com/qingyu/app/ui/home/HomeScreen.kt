@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -73,6 +74,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(WarmCream)
+            .statusBarsPadding()
     ) {
         LazyColumn(
             contentPadding = PaddingValues(20.dp),
@@ -352,7 +354,7 @@ private fun MatchDialog(
                     onClick = onChat
                 )
                 TextButton(onClick = onDismiss) {
-                    Text("稍后再说", color = MaterialTheme.colorScheme.onPrimary)
+                    Text("稍后再说", color = InkBrown)
                 }
             }
         }
