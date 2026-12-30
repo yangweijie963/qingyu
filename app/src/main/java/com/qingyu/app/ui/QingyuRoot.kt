@@ -1,5 +1,6 @@
 package com.qingyu.app.ui
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -24,9 +25,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -39,10 +42,14 @@ import com.qingyu.app.data.repo.QingyuRepository
 import com.qingyu.app.ui.chat.ChatScreen
 import com.qingyu.app.ui.chat.MessagesScreen
 import com.qingyu.app.ui.home.HomeScreen
+import com.qingyu.app.ui.legal.ConsentDialog
+import com.qingyu.app.ui.legal.LegalContent
+import com.qingyu.app.ui.legal.LegalScreen
 import com.qingyu.app.ui.navigation.Routes
 import com.qingyu.app.ui.onboarding.OnboardingScreen
 import com.qingyu.app.ui.onboarding.PersonaReviewScreen
 import com.qingyu.app.ui.onboarding.WelcomeScreen
+import com.qingyu.app.ui.profile.AccountSecurityScreen
 import com.qingyu.app.ui.profile.EditPersonaScreen
 import com.qingyu.app.ui.profile.FiltersScreen
 import com.qingyu.app.ui.profile.OnlineModeScreen
@@ -54,6 +61,7 @@ import com.qingyu.app.ui.theme.MutedBrown
 import com.qingyu.app.ui.theme.WarmCream
 import com.qingyu.app.ui.vm.AppViewModel
 import com.qingyu.app.ui.vm.AppViewModelFactory
+import kotlinx.coroutines.launch
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -63,9 +71,15 @@ fun QingyuRoot(repository: QingyuRepository) {
     val vm: AppViewModel = viewModel(factory = factory)
     val persona by vm.persona.collectAsState()
     val bootstrapped by vm.bootstrapped.collectAsState()
+    val consentAccepted by vm.consentAccepted.collectAsState()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val status by vm.statusMessage.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val viewingLegal = currentRoute == Routes.TERMS || currentRoute == Routes.PRIVACY
 
     LaunchedEffect(status) {
         val msg = status ?: return@LaunchedEffect
@@ -140,6 +154,9 @@ fun QingyuRoot(repository: QingyuRepository) {
                     onOpenFilters = { navController.navigate(Routes.FILTERS) },
                     onOpenAiSettings = { navController.navigate(Routes.SETTINGS_AI) },
                     onOpenOnline = { navController.navigate(Routes.ONLINE) },
+                    onOpenTerms = { navController.navigate(Routes.TERMS) },
+                    onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
+                    onOpenAccountSecurity = { navController.navigate(Routes.ACCOUNT_SECURITY) },
                     onRedoOnboarding = {
                         vm.redoOnboarding {
                             navController.navigate(Routes.ONBOARDING) {
@@ -193,10 +210,46 @@ fun QingyuRoot(repository: QingyuRepository) {
             composable(Routes.ONLINE) {
                 OnlineModeScreen(
                     vm = vm,
+                    onBack = { navController.popBackStack() },
+                    onOpenTerms = { navController.navigate(Routes.TERMS) },
+                    onOpenPrivacy = { navController.navigate(Routes.PRIVACY) }
+                )
+            }
+            composable(Routes.TERMS) {
+                LegalScreen(
+                    title = LegalContent.TERMS_TITLE,
+                    body = LegalContent.termsBody,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.PRIVACY) {
+                LegalScreen(
+                    title = LegalContent.PRIVACY_TITLE,
+                    body = LegalContent.privacyBody,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.ACCOUNT_SECURITY) {
+                AccountSecurityScreen(
+                    vm = vm,
                     onBack = { navController.popBackStack() }
                 )
             }
         }
+    }
+
+    if (!consentAccepted && !viewingLegal) {
+        ConsentDialog(
+            onAgree = { vm.setConsentAccepted(true) },
+            onOpenTerms = { navController.navigate(Routes.TERMS) },
+            onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
+            onDecline = {
+                scope.launch {
+                    snackbarHostState.showSnackbar("需同意用户协议与隐私政策后才能使用轻遇")
+                }
+                (context as? Activity)?.finishAffinity()
+            }
+        )
     }
 }
 
@@ -209,6 +262,9 @@ private fun MainTabs(
     onOpenFilters: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenOnline: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenAccountSecurity: () -> Unit,
     onRedoOnboarding: () -> Unit
 ) {
     val tabs = listOf(
@@ -284,6 +340,9 @@ private fun MainTabs(
                     onOpenFilters = onOpenFilters,
                     onOpenAiSettings = onOpenAiSettings,
                     onOpenOnline = onOpenOnline,
+                    onOpenTerms = onOpenTerms,
+                    onOpenPrivacy = onOpenPrivacy,
+                    onOpenAccountSecurity = onOpenAccountSecurity,
                     onRedoOnboarding = onRedoOnboarding
                 )
             }

@@ -45,6 +45,7 @@ class LocalQingyuRepository(
     override val llmConfigFlow: Flow<LlmConfig> = prefs.llmConfigFlow
     override val onlineSettingsFlow: Flow<OnlineSettings> = prefs.onlineSettingsFlow
     override val notificationsEnabledFlow: Flow<Boolean> = prefs.notificationsEnabledFlow
+    override val consentAcceptedFlow: Flow<Boolean> = prefs.consentAcceptedFlow
 
     override val matchesFlow: Flow<List<MatchSession>> =
         db.matchDao().observeAll().map { list ->
@@ -62,7 +63,9 @@ class LocalQingyuRepository(
                     matchId = it.matchId,
                     senderIsMe = it.senderIsMe,
                     content = it.content,
-                    createdAt = it.createdAt
+                    createdAt = it.createdAt,
+                    messageType = it.messageType.ifBlank { "text" },
+                    imageUrl = it.imageUrl
                 )
             }
         }
@@ -77,21 +80,42 @@ class LocalQingyuRepository(
     override suspend fun saveLlmConfig(config: LlmConfig) = prefs.saveLlmConfig(config)
     override suspend fun saveOnlineSettings(settings: OnlineSettings) = prefs.saveOnlineSettings(settings)
     override suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.saveNotificationsEnabled(enabled)
+    override suspend fun setConsentAccepted(accepted: Boolean) = prefs.saveConsentAccepted(accepted)
 
     override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String {
         val ctx = appContext ?: throw IllegalStateException("本地头像需要应用上下文")
         val dir = File(ctx.filesDir, "avatars").apply { mkdirs() }
-        val ext = when {
-            mimeType.contains("png") -> "png"
-            mimeType.contains("webp") -> "webp"
-            else -> "jpg"
-        }
+        val ext = imageExt(mimeType)
         val file = File(dir, "me.$ext")
         file.writeBytes(imageBytes)
         val path = file.absolutePath
         val current = prefs.personaFlow.first()
         prefs.savePersona(current.copy(avatarUrl = path))
         return path
+    }
+
+    override suspend fun addPhoto(bytes: ByteArray, mimeType: String): List<String> {
+        val ctx = appContext ?: throw IllegalStateException("本地相册需要应用上下文")
+        val current = prefs.personaFlow.first()
+        if (current.photos.size >= MAX_PHOTOS) {
+            throw IllegalStateException("生活相册最多 ${MAX_PHOTOS} 张")
+        }
+        val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
+        val file = File(dir, "p_${System.currentTimeMillis()}.${imageExt(mimeType)}")
+        file.writeBytes(bytes)
+        val photos = current.photos + file.absolutePath
+        prefs.savePersona(current.copy(photos = photos))
+        return photos
+    }
+
+    override suspend fun removePhoto(photoIdOrUrl: String): List<String> {
+        val current = prefs.personaFlow.first()
+        val target = current.photos.firstOrNull { matchesPhoto(it, photoIdOrUrl) }
+            ?: throw IllegalStateException("照片不存在")
+        runCatching { File(target).takeIf { it.exists() }?.delete() }
+        val photos = current.photos.filterNot { it == target }
+        prefs.savePersona(current.copy(photos = photos))
+        return photos
     }
 
     override suspend fun markConversationRead(matchId: String) {
@@ -357,6 +381,52 @@ class LocalQingyuRepository(
         return outgoing
     }
 
+    override suspend fun sendImageMessage(matchId: String, bytes: ByteArray, mimeType: String): ChatMessage {
+        val ctx = appContext ?: throw IllegalStateException("本地图片消息需要应用上下文")
+        val dir = File(ctx.filesDir, "chat").apply { mkdirs() }
+        val file = File(dir, "img_${System.currentTimeMillis()}.${imageExt(mimeType)}")
+        file.writeBytes(bytes)
+        val now = System.currentTimeMillis()
+        val outgoing = ChatMessage(
+            id = MatchStateMachine.newMessageId(),
+            matchId = matchId,
+            senderIsMe = true,
+            content = IMAGE_PREVIEW,
+            createdAt = now,
+            messageType = "image",
+            imageUrl = file.absolutePath
+        )
+        db.messageDao().insert(outgoing.toEntity())
+        db.matchDao().updatePreview(matchId, IMAGE_PREVIEW, now)
+
+        val match = db.matchDao().getById(matchId) ?: return outgoing
+        val peer = DemoProfiles.byId(match.peerId)
+        val llmConfig = prefs.llmConfigFlow.first()
+        val replyText = generateReply(
+            llmConfig = llmConfig,
+            peerNickname = match.peerNickname,
+            peer = peer,
+            icebreaker = match.icebreaker,
+            lastUserMessage = IMAGE_PREVIEW
+        )
+        val replyAt = System.currentTimeMillis() + 400
+        val reply = ChatMessage(
+            id = MatchStateMachine.newMessageId(),
+            matchId = matchId,
+            senderIsMe = false,
+            content = replyText,
+            createdAt = replyAt
+        )
+        db.messageDao().insert(reply.toEntity())
+        if (ActiveChatTracker.openMatchId == matchId) {
+            db.matchDao().updatePreview(matchId, replyText, replyAt)
+            db.matchDao().clearUnread(matchId)
+        } else {
+            db.matchDao().updatePreviewAndBumpUnread(matchId, replyText, replyAt, delta = 1)
+        }
+        return outgoing
+    }
+
     private suspend fun generateReply(
         llmConfig: LlmConfig,
         peerNickname: String,
@@ -399,8 +469,26 @@ class LocalQingyuRepository(
     override suspend fun login(credentials: AuthCredentials): Result<OnlineSettings> =
         Result.failure(IllegalStateException("本地演示模式无需登录，请先开启联机模式"))
 
+    override suspend fun sendSmsCode(phone: String): Result<String?> =
+        Result.failure(IllegalStateException("离线模式不支持验证码登录"))
+
+    override suspend fun loginWithSms(phone: String, code: String): Result<OnlineSettings> =
+        Result.failure(IllegalStateException("离线模式不支持验证码登录"))
+
     override suspend fun logout() {
         prefs.clearAuthSession()
+    }
+
+    override suspend fun deleteAccount(): Result<Unit> = runCatching {
+        db.messageDao().clearAll()
+        db.matchDao().clearAll()
+        db.swipeDao().clearAll()
+        prefs.clearAllLocalData()
+        appContext?.let { ctx ->
+            listOf("avatars", "photos", "chat").forEach { name ->
+                File(ctx.filesDir, name).deleteRecursively()
+            }
+        }
     }
 
     override suspend fun syncProfileFromRemote(): Result<UserPersona> =
@@ -457,10 +545,27 @@ class LocalQingyuRepository(
         matchId = matchId,
         senderIsMe = senderIsMe,
         content = content,
-        createdAt = createdAt
+        createdAt = createdAt,
+        messageType = messageType.ifBlank { "text" },
+        imageUrl = imageUrl
     )
+
+    private fun imageExt(mimeType: String): String = when {
+        mimeType.contains("png") -> "png"
+        mimeType.contains("webp") -> "webp"
+        else -> "jpg"
+    }
+
+    private fun matchesPhoto(stored: String, photoIdOrUrl: String): Boolean {
+        if (stored == photoIdOrUrl) return true
+        val storedName = File(stored).name
+        val queryName = File(photoIdOrUrl).name
+        return storedName.isNotBlank() && storedName == queryName
+    }
 
     companion object {
         private const val DEFAULT_BATCH_SIZE = 5
+        private const val MAX_PHOTOS = 4
+        private const val IMAGE_PREVIEW = "[图片]"
     }
 }

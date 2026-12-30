@@ -19,9 +19,9 @@ from app.api.deps import Container
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError
-from app.services.avatar import ensure_avatar_dir
 from app.services.cache import build_cache
 from app.services.llm import LLMClient
+from app.services.media import ensure_media_dirs
 from app.services.seed import seed_demo_users
 from app.ws.chat import router as ws_router
 from app.ws.manager import ConnectionManager
@@ -84,7 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager = ConnectionManager(cache)
         container = Container(settings=settings, db=db, cache=cache, llm=LLMClient(settings), manager=manager)
         app.state.container = container
-        ensure_avatar_dir(settings)
+        ensure_media_dirs(settings)
         await db.init()
         await manager.start()
         if settings.seed_demo_users:

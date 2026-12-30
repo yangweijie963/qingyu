@@ -13,20 +13,53 @@ android {
         applicationId = "com.qingyu.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 4
+        versionName = "4.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildToolsVersion = "35.0.0"
 
+    val keystorePath = System.getenv("QINGYU_KEYSTORE_PATH")
+    val keystorePassword = System.getenv("QINGYU_KEYSTORE_PASSWORD")
+    val keyAlias = System.getenv("QINGYU_KEY_ALIAS")
+    val keyPassword = System.getenv("QINGYU_KEY_PASSWORD")
+    val canSignRelease = !keystorePath.isNullOrBlank() &&
+        !keystorePassword.isNullOrBlank() &&
+        !keyAlias.isNullOrBlank() &&
+        !keyPassword.isNullOrBlank() &&
+        file(keystorePath).isFile
+
+    if (!canSignRelease) {
+        logger.lifecycle(
+            "Qingyu: Release signing env not fully set " +
+                "(QINGYU_KEYSTORE_PATH / QINGYU_KEYSTORE_PASSWORD / QINGYU_KEY_ALIAS / QINGYU_KEY_PASSWORD). " +
+                "assembleRelease will produce an unsigned APK."
+        )
+    }
+
+    signingConfigs {
+        if (canSignRelease) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (canSignRelease) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

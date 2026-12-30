@@ -2,6 +2,7 @@ package com.qingyu.app.data.remote
 
 import okhttp3.MultipartBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
@@ -17,6 +18,12 @@ interface QingyuApi {
 
     @POST("api/v1/auth/login")
     suspend fun login(@Body body: LoginRequest): TokenResponse
+
+    @POST("api/v1/auth/sms/send")
+    suspend fun sendSms(@Body body: SmsSendRequest): SmsSendResponse
+
+    @POST("api/v1/auth/sms/login")
+    suspend fun smsLogin(@Body body: SmsLoginRequest): TokenResponse
 
     @GET("api/v1/auth/me")
     suspend fun me(@Header("Authorization") auth: String): UserMeDto
@@ -35,6 +42,19 @@ interface QingyuApi {
     suspend fun uploadAvatar(
         @Header("Authorization") auth: String,
         @Part file: MultipartBody.Part
+    ): ProfileDto
+
+    @Multipart
+    @POST("api/v1/profile/photos")
+    suspend fun uploadPhoto(
+        @Header("Authorization") auth: String,
+        @Part file: MultipartBody.Part
+    ): ProfileDto
+
+    @DELETE("api/v1/profile/photos/{photo_id}")
+    suspend fun deletePhoto(
+        @Header("Authorization") auth: String,
+        @Path("photo_id") photoId: String
     ): ProfileDto
 
     @POST("api/v1/onboarding/chat")
@@ -72,6 +92,14 @@ interface QingyuApi {
         @Body body: SendMessageRequest
     ): MessageDto
 
+    @Multipart
+    @POST("api/v1/conversations/{conversation_id}/images")
+    suspend fun uploadChatImage(
+        @Header("Authorization") auth: String,
+        @Path("conversation_id") conversationId: String,
+        @Part file: MultipartBody.Part
+    ): MessageDto
+
     @POST("api/v1/conversations/{conversation_id}/read")
     suspend fun markRead(
         @Header("Authorization") auth: String,
@@ -90,4 +118,7 @@ interface QingyuApi {
         @Header("Authorization") auth: String,
         @Body body: SafetyRequest
     ): Map<String, Any>
+
+    @DELETE("api/v1/account")
+    suspend fun deleteAccount(@Header("Authorization") auth: String): AccountDeleteResponse
 }

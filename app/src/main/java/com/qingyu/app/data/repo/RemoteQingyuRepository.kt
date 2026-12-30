@@ -12,11 +12,14 @@ import com.qingyu.app.data.remote.ChatWebSocketClient
 import com.qingyu.app.data.remote.LoginRequest
 import com.qingyu.app.data.remote.MarkReadRequest
 import com.qingyu.app.data.remote.MatchActionRequest
+import com.qingyu.app.data.remote.MessageDto
 import com.qingyu.app.data.remote.OnboardingChatRequest
 import com.qingyu.app.data.remote.QingyuApi
 import com.qingyu.app.data.remote.RegisterRequest
 import com.qingyu.app.data.remote.SafetyRequest
 import com.qingyu.app.data.remote.SendMessageRequest
+import com.qingyu.app.data.remote.SmsLoginRequest
+import com.qingyu.app.data.remote.SmsSendRequest
 import com.qingyu.app.data.remote.WsEnvelope
 import com.qingyu.app.data.remote.toCard
 import com.qingyu.app.data.remote.toFilters
@@ -72,6 +75,7 @@ class RemoteQingyuRepository(
     override val llmConfigFlow: Flow<LlmConfig> = prefs.llmConfigFlow
     override val onlineSettingsFlow: Flow<OnlineSettings> = prefs.onlineSettingsFlow
     override val notificationsEnabledFlow: Flow<Boolean> = prefs.notificationsEnabledFlow
+    override val consentAcceptedFlow: Flow<Boolean> = prefs.consentAcceptedFlow
 
     override val matchesFlow: Flow<List<MatchSession>> =
         db.matchDao().observeAll().map { list ->
@@ -89,7 +93,9 @@ class RemoteQingyuRepository(
                     matchId = it.matchId,
                     senderIsMe = it.senderIsMe,
                     content = it.content,
-                    createdAt = it.createdAt
+                    createdAt = it.createdAt,
+                    messageType = it.messageType.ifBlank { "text" },
+                    imageUrl = it.imageUrl
                 )
             }
         }
@@ -123,6 +129,7 @@ class RemoteQingyuRepository(
     }
 
     override suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.saveNotificationsEnabled(enabled)
+    override suspend fun setConsentAccepted(accepted: Boolean) = prefs.saveConsentAccepted(accepted)
 
     override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String {
         val type = mimeType.ifBlank { "image/jpeg" }.toMediaTypeOrNull()
@@ -131,8 +138,38 @@ class RemoteQingyuRepository(
         val profile = remoteCall { api().uploadAvatar(bearer(), part) }
         val current = prefs.personaFlow.first()
         val url = profile.avatarUrl
-        prefs.savePersona(current.copy(avatarUrl = url))
+        prefs.savePersona(current.copy(avatarUrl = url, photos = profile.toPersona().photos.ifEmpty { current.photos }))
         return url.orEmpty()
+    }
+
+    override suspend fun addPhoto(bytes: ByteArray, mimeType: String): List<String> {
+        val type = mimeType.ifBlank { "image/jpeg" }.toMediaTypeOrNull()
+        val body = bytes.toRequestBody(type)
+        val part = MultipartBody.Part.createFormData("file", "photo.${imageExt(mimeType)}", body)
+        val profile = remoteCall { api().uploadPhoto(bearer(), part) }
+        val persona = profile.toPersona()
+        prefs.savePersona(persona)
+        prefs.saveFilters(profile.toFilters())
+        return persona.photos
+    }
+
+    override suspend fun removePhoto(photoIdOrUrl: String): List<String> {
+        val photoId = resolvePhotoId(photoIdOrUrl)
+        val profile = remoteCall { api().deletePhoto(bearer(), photoId) }
+        val persona = profile.toPersona()
+        prefs.savePersona(persona)
+        prefs.saveFilters(profile.toFilters())
+        return persona.photos
+    }
+
+    private suspend fun resolvePhotoId(photoIdOrUrl: String): String {
+        val raw = photoIdOrUrl.trim()
+        if (raw.isNotEmpty() && raw.all { it.isDigit() }) return raw
+        val profile = remoteCall { api().getProfile(bearer()) }
+        val match = profile.photos.firstOrNull { photo ->
+            photo.id == raw || photo.url == raw || photo.url.endsWith(raw) || raw.endsWith(photo.url)
+        } ?: throw IllegalStateException("照片不存在")
+        return match.id
     }
 
     override suspend fun markConversationRead(matchId: String) {
@@ -289,15 +326,22 @@ class RemoteQingyuRepository(
             }
         }
         val me = prefs.onlineSettingsFlow.first().userId
-        val message = ChatMessage(
-            id = dto.id,
-            matchId = matchId,
-            senderIsMe = dto.senderIsMe || dto.senderId == me,
-            content = dto.content,
-            createdAt = dto.createdAt
-        )
+        val message = dto.toChatMessage(matchId, me)
         db.messageDao().insert(message.toEntity())
-        db.matchDao().updatePreview(matchId, message.content, message.createdAt)
+        db.matchDao().updatePreview(matchId, message.previewText(), message.createdAt)
+        return message
+    }
+
+    override suspend fun sendImageMessage(matchId: String, bytes: ByteArray, mimeType: String): ChatMessage {
+        ensureRealtimeConnected()
+        val type = mimeType.ifBlank { "image/jpeg" }.toMediaTypeOrNull()
+        val body = bytes.toRequestBody(type)
+        val part = MultipartBody.Part.createFormData("file", "chat.${imageExt(mimeType)}", body)
+        val dto = remoteCall { api().uploadChatImage(bearer(), matchId, part) }
+        val me = prefs.onlineSettingsFlow.first().userId
+        val message = dto.toChatMessage(matchId, me)
+        db.messageDao().insert(message.toEntity())
+        db.matchDao().updatePreview(matchId, message.previewText(), message.createdAt)
         return message
     }
 
@@ -374,10 +418,55 @@ class RemoteQingyuRepository(
         onFailure = { Result.failure(IllegalStateException(ApiClientFactory.chineseNetworkError(it), it)) }
     )
 
+    override suspend fun sendSmsCode(phone: String): Result<String?> = runCatching {
+        val response = remoteCall { api().sendSms(SmsSendRequest(phone.trim())) }
+        response.devCode
+    }.fold(
+        onSuccess = { Result.success(it) },
+        onFailure = { Result.failure(IllegalStateException(ApiClientFactory.chineseNetworkError(it), it)) }
+    )
+
+    override suspend fun loginWithSms(phone: String, code: String): Result<OnlineSettings> = runCatching {
+        val current = prefs.onlineSettingsFlow.first()
+        val token = remoteCall {
+            api().smsLogin(SmsLoginRequest(phone = phone.trim(), code = code.trim()))
+        }
+        val settings = current.copy(
+            accessToken = token.accessToken,
+            userId = token.userId,
+            username = token.username.ifBlank { phone.trim() }
+        )
+        prefs.saveOnlineSettings(settings)
+        syncProfileFromRemote()
+        refreshConversationsCache()
+        ensureRealtimeConnected()
+        settings
+    }.fold(
+        onSuccess = { Result.success(it) },
+        onFailure = { Result.failure(IllegalStateException(ApiClientFactory.chineseNetworkError(it), it)) }
+    )
+
     override suspend fun logout() {
         disconnectRealtime()
         prefs.clearAuthSession()
     }
+
+    override suspend fun deleteAccount(): Result<Unit> = runCatching {
+        remoteCall { api().deleteAccount(bearer()) }
+        disconnectRealtime()
+        db.messageDao().clearAll()
+        db.matchDao().clearAll()
+        db.swipeDao().clearAll()
+        prefs.clearAllLocalData()
+        appContext?.let { ctx ->
+            listOf("avatars", "photos", "chat").forEach { name ->
+                java.io.File(ctx.filesDir, name).deleteRecursively()
+            }
+        }
+    }.fold(
+        onSuccess = { Result.success(Unit) },
+        onFailure = { Result.failure(IllegalStateException(ApiClientFactory.chineseNetworkError(it), it)) }
+    )
 
     override suspend fun syncProfileFromRemote(): Result<UserPersona> = runCatching {
         val profile = remoteCall { api().getProfile(bearer()) }
@@ -440,15 +529,7 @@ class RemoteQingyuRepository(
                 val msgs = api().messages(bearer(), c.id)
                 msgs.items.forEach { m ->
                     val me = prefs.onlineSettingsFlow.first().userId
-                    db.messageDao().insert(
-                        MessageEntity(
-                            id = m.id,
-                            matchId = c.id,
-                            senderIsMe = m.senderIsMe || m.senderId == me,
-                            content = m.content,
-                            createdAt = m.createdAt
-                        )
-                    )
+                    db.messageDao().insert(m.toChatMessage(c.id, me).toEntity())
                 }
             }
         }
@@ -485,26 +566,31 @@ class RemoteQingyuRepository(
             }
             "new_message", "message", "chat.message" -> {
                 val conversationId = envelope.conversationId ?: return
-                val content = envelope.content ?: return
+                val messageType = envelope.messageType?.ifBlank { null } ?: "text"
+                val content = envelope.content?.takeIf { it.isNotBlank() }
+                    ?: if (messageType == "image") IMAGE_PREVIEW else return
                 val me = prefs.onlineSettingsFlow.first().userId
                 val fromPeer = envelope.senderId != null && envelope.senderId != me
                 val id = envelope.messageId ?: MatchStateMachine.newMessageId()
                 val createdAt = envelope.createdAt ?: System.currentTimeMillis()
+                val preview = if (messageType == "image") IMAGE_PREVIEW else content
                 db.messageDao().insert(
                     MessageEntity(
                         id = id,
                         matchId = conversationId,
                         senderIsMe = envelope.senderId == me,
                         content = content,
-                        createdAt = createdAt
+                        createdAt = createdAt,
+                        messageType = messageType,
+                        imageUrl = envelope.imageUrl
                     )
                 )
                 val open = ActiveChatTracker.openMatchId == conversationId
                 if (fromPeer && !open) {
-                    db.matchDao().updatePreviewAndBumpUnread(conversationId, content, createdAt, delta = 1)
-                    maybeNotifyMessage(conversationId, content)
+                    db.matchDao().updatePreviewAndBumpUnread(conversationId, preview, createdAt, delta = 1)
+                    maybeNotifyMessage(conversationId, preview)
                 } else {
-                    db.matchDao().updatePreview(conversationId, content, createdAt)
+                    db.matchDao().updatePreview(conversationId, preview, createdAt)
                     if (open) db.matchDao().clearUnread(conversationId)
                 }
             }
@@ -562,6 +648,35 @@ class RemoteQingyuRepository(
         matchId = matchId,
         senderIsMe = senderIsMe,
         content = content,
-        createdAt = createdAt
+        createdAt = createdAt,
+        messageType = messageType.ifBlank { "text" },
+        imageUrl = imageUrl
     )
+
+    private fun MessageDto.toChatMessage(matchId: String, me: String): ChatMessage {
+        val type = messageType.ifBlank { "text" }
+        val text = content.ifBlank { if (type == "image") IMAGE_PREVIEW else content }
+        return ChatMessage(
+            id = id,
+            matchId = matchId,
+            senderIsMe = senderIsMe || senderId == me,
+            content = text,
+            createdAt = createdAt,
+            messageType = type,
+            imageUrl = imageUrl?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun ChatMessage.previewText(): String =
+        if (messageType == "image") IMAGE_PREVIEW else content
+
+    private fun imageExt(mimeType: String): String = when {
+        mimeType.contains("png") -> "png"
+        mimeType.contains("webp") -> "webp"
+        else -> "jpg"
+    }
+
+    companion object {
+        private const val IMAGE_PREVIEW = "[图片]"
+    }
 }

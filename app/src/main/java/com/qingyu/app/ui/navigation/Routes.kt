@@ -10,6 +10,9 @@ object Routes {
     const val SETTINGS_AI = "settings_ai"
     const val FILTERS = "filters"
     const val ONLINE = "online"
+    const val TERMS = "terms"
+    const val PRIVACY = "privacy"
+    const val ACCOUNT_SECURITY = "account_security"
 
     fun chat(matchId: String) = "chat/$matchId"
 }

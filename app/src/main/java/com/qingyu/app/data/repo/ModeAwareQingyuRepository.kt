@@ -28,6 +28,7 @@ class ModeAwareQingyuRepository(
     override val onlineSettingsFlow: Flow<OnlineSettings> = local.onlineSettingsFlow
     override val matchesFlow: Flow<List<MatchSession>> = local.matchesFlow
     override val notificationsEnabledFlow: Flow<Boolean> = local.notificationsEnabledFlow
+    override val consentAcceptedFlow: Flow<Boolean> = local.consentAcceptedFlow
 
     private suspend fun active(): QingyuRepository {
         val settings = onlineSettingsFlow.first()
@@ -42,8 +43,13 @@ class ModeAwareQingyuRepository(
     override suspend fun saveFilters(filters: PreferenceFilters) = active().saveFilters(filters)
     override suspend fun saveLlmConfig(config: LlmConfig) = local.saveLlmConfig(config)
     override suspend fun setNotificationsEnabled(enabled: Boolean) = local.setNotificationsEnabled(enabled)
+    override suspend fun setConsentAccepted(accepted: Boolean) = local.setConsentAccepted(accepted)
     override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String =
         active().updateAvatar(imageBytes, mimeType)
+    override suspend fun addPhoto(bytes: ByteArray, mimeType: String): List<String> =
+        active().addPhoto(bytes, mimeType)
+    override suspend fun removePhoto(photoIdOrUrl: String): List<String> =
+        active().removePhoto(photoIdOrUrl)
     override suspend fun markConversationRead(matchId: String) = active().markConversationRead(matchId)
     override suspend fun mediaBaseUrl(): String = active().mediaBaseUrl()
 
@@ -79,6 +85,9 @@ class ModeAwareQingyuRepository(
     override suspend fun sendMessage(matchId: String, text: String): ChatMessage =
         active().sendMessage(matchId, text)
 
+    override suspend fun sendImageMessage(matchId: String, bytes: ByteArray, mimeType: String): ChatMessage =
+        active().sendImageMessage(matchId, bytes, mimeType)
+
     override suspend fun blockMatch(matchId: String) = active().blockMatch(matchId)
     override suspend fun reportMatch(matchId: String) = active().reportMatch(matchId)
 
@@ -88,9 +97,25 @@ class ModeAwareQingyuRepository(
     override suspend fun login(credentials: AuthCredentials): Result<OnlineSettings> =
         remote.login(credentials)
 
+    override suspend fun sendSmsCode(phone: String): Result<String?> =
+        remote.sendSmsCode(phone)
+
+    override suspend fun loginWithSms(phone: String, code: String): Result<OnlineSettings> =
+        remote.loginWithSms(phone, code)
+
     override suspend fun logout() {
         remote.logout()
         local.logout()
+    }
+
+    override suspend fun deleteAccount(): Result<Unit> {
+        val settings = onlineSettingsFlow.first()
+        val result = if (settings.canUseOnline) remote.deleteAccount() else local.deleteAccount()
+        if (result.isSuccess) {
+            remote.disconnectRealtime()
+            local.logout()
+        }
+        return result
     }
 
     override suspend fun syncProfileFromRemote(): Result<UserPersona> = remote.syncProfileFromRemote()

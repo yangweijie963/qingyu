@@ -80,11 +80,12 @@ async def _excluded_ids(session: AsyncSession, user_id: int) -> set[int]:
 
 
 async def _candidates(session: AsyncSession, me: Profile, excluded: set[int], settings: Settings) -> list[Profile]:
-    query = select(Profile).where(
+    query = select(Profile).join(User, User.id == Profile.user_id).where(
         Profile.user_id.not_in(excluded),
         Profile.onboarding_completed.is_(True),
         Profile.age >= me.age_min,
         Profile.age <= me.age_max,
+        User.deleted_at.is_(None),
     )
     if me.gender_preference != "any":
         query = query.where(Profile.gender == me.gender_preference)

@@ -73,6 +73,36 @@ class Settings(BaseSettings):
     avatar_size: int = 512
     public_base_url: str = ""
 
+    # Chat images & life album (V4)
+    chat_image_subdir: str = "chat"
+    photo_subdir: str = "photos"
+    chat_image_max_bytes: int = 8 * 1024 * 1024
+    photo_max_bytes: int = 8 * 1024 * 1024
+    chat_image_max_edge: int = 1600
+    photo_max_edge: int = 1600
+    photo_max_count: int = 4
+
+    # SMS verification (V4) — console | aliyun | tencent
+    sms_provider: str = "console"
+    sms_code_ttl_seconds: int = 300
+    sms_resend_interval_seconds: int = 60
+    sms_code_length: int = 6
+    # Optional provider credentials (unused by console)
+    sms_access_key: str = ""
+    sms_access_secret: str = ""
+    sms_sign_name: str = "轻遇"
+    sms_template_code: str = ""
+
+    # Content safety (V4)
+    sensitive_words: str = ""
+    sensitive_words_file: str = ""
+
+    # Rate limiting (V4). Set rate_limit_enabled=false in tests if needed.
+    rate_limit_enabled: bool = True
+    rate_limit_auth_per_minute: int = 30
+    rate_limit_sms_per_minute: int = 5
+    rate_limit_match_per_minute: int = 60
+
     @field_validator("app_env")
     @classmethod
     def _lower_env(cls, value: str) -> str:
@@ -134,6 +164,18 @@ class Settings(BaseSettings):
     @property
     def avatar_dir(self) -> Path:
         return self.upload_root / self.avatar_subdir
+
+    @property
+    def chat_image_dir(self) -> Path:
+        return self.upload_root / self.chat_image_subdir
+
+    @property
+    def photo_dir(self) -> Path:
+        return self.upload_root / self.photo_subdir
+
+    @property
+    def sms_provider_name(self) -> str:
+        return (self.sms_provider or "console").strip().lower()
 
     def _generated_secret(self) -> str:
         if self.app_env in {"prod", "production"} and not self.is_sqlite:

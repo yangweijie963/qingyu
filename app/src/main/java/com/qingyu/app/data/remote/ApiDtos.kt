@@ -27,12 +27,42 @@ data class LoginRequest(
     val password: String
 )
 
+data class SmsSendRequest(
+    val phone: String
+)
+
+data class SmsSendResponse(
+    val phone: String = "",
+    @Json(name = "expires_in") val expiresIn: Int = 0,
+    @Json(name = "resend_after") val resendAfter: Int = 0,
+    val provider: String = "console",
+    val message: String = "验证码已发送",
+    @Json(name = "dev_code") val devCode: String? = null
+)
+
+data class SmsLoginRequest(
+    val phone: String,
+    val code: String
+)
+
+data class AccountDeleteResponse(
+    val deleted: Boolean = true,
+    val message: String = "账号已注销，相关数据已清理"
+)
+
 data class UserMeDto(
     val id: String,
     val username: String,
     val phone: String? = null,
     val nickname: String? = null,
     @Json(name = "avatar_url") val avatarUrl: String? = null
+)
+
+data class PhotoDto(
+    val id: String = "",
+    val url: String = "",
+    @Json(name = "sort_order") val sortOrder: Int = 0,
+    @Json(name = "created_at") val createdAt: Long = 0L
 )
 
 data class ProfileDto(
@@ -46,6 +76,7 @@ data class ProfileDto(
     @Json(name = "communication_style") val communicationStyle: String = "",
     @Json(name = "looking_for") val lookingFor: String = "",
     @Json(name = "avatar_url") val avatarUrl: String? = null,
+    val photos: List<PhotoDto> = emptyList(),
     @Json(name = "onboarding_completed") val onboardingCompleted: Boolean = false,
     @Json(name = "filter_city") val filterCity: String = "",
     @Json(name = "same_city_preferred") val sameCityPreferred: Boolean = true,
@@ -83,6 +114,7 @@ data class DailyMatchDto(
     @Json(name = "communication_style") val communicationStyle: String = "",
     @Json(name = "looking_for") val lookingFor: String = "",
     @Json(name = "avatar_url") val avatarUrl: String? = null,
+    val photos: List<PhotoDto> = emptyList(),
     @Json(name = "match_score") val matchScore: Float = 0f,
     @Json(name = "match_reason") val matchReason: String = "",
     val icebreaker: String = ""
@@ -127,6 +159,8 @@ data class MessageDto(
     @Json(name = "conversation_id") val conversationId: String,
     @Json(name = "sender_id") val senderId: String,
     val content: String,
+    @Json(name = "message_type") val messageType: String = "text",
+    @Json(name = "image_url") val imageUrl: String? = null,
     @Json(name = "created_at") val createdAt: Long = 0L,
     @Json(name = "sender_is_me") val senderIsMe: Boolean = false
 )
@@ -160,6 +194,8 @@ data class WsEnvelope(
     @Json(name = "conversation_id") val conversationId: String? = null,
     @Json(name = "message_id") val messageId: String? = null,
     val content: String? = null,
+    @Json(name = "message_type") val messageType: String? = null,
+    @Json(name = "image_url") val imageUrl: String? = null,
     @Json(name = "sender_id") val senderId: String? = null,
     @Json(name = "created_at") val createdAt: Long? = null,
     val ack: Boolean? = null,
@@ -177,6 +213,7 @@ fun ProfileDto.toPersona(): UserPersona = UserPersona(
     bio = bio,
     tags = tags,
     avatarUrl = avatarUrl,
+    photos = photos.map { it.url }.filter { it.isNotBlank() },
     onboardingCompleted = onboardingCompleted
 )
 
@@ -199,6 +236,7 @@ fun UserPersona.toProfileDto(filters: PreferenceFilters): ProfileDto = ProfileDt
     communicationStyle = communicationStyle,
     lookingFor = lookingFor,
     avatarUrl = avatarUrl,
+    photos = photos.mapIndexed { index, url -> PhotoDto(url = url, sortOrder = index) },
     onboardingCompleted = onboardingCompleted,
     filterCity = filters.city,
     sameCityPreferred = filters.sameCityPreferred,
@@ -220,6 +258,7 @@ fun DailyMatchDto.toCard(): RecommendationCard {
         lookingFor = lookingFor,
         tags = tags,
         avatarUrl = avatarUrl,
+        photos = photos.map { it.url }.filter { it.isNotBlank() },
         mutualLikeChance = 0f
     )
     return RecommendationCard(

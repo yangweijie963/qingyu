@@ -27,7 +27,9 @@ data class MessageEntity(
     val matchId: String,
     val senderIsMe: Boolean,
     val content: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val messageType: String = "text",
+    val imageUrl: String? = null
 )
 
 @Entity(tableName = "swipes")

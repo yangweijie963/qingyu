@@ -48,6 +48,9 @@ interface MatchDao {
 
     @Query("UPDATE matches SET unreadCount = 0 WHERE matchId = :matchId")
     suspend fun clearUnread(matchId: String)
+
+    @Query("DELETE FROM matches")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -60,6 +63,9 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE matchId = :matchId")
     suspend fun deleteForMatch(matchId: String)
+
+    @Query("DELETE FROM messages")
+    suspend fun clearAll()
 }
 
 @Dao

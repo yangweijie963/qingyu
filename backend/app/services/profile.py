@@ -5,24 +5,38 @@ from __future__ import annotations
 import hashlib
 import json
 
+from app.config import Settings, get_settings
 from app.db import utcnow
 from app.errors import bad_request
 from app.models import Profile
-from app.schemas import Filters, ProfileOut, ProfileUpdate, PublicProfile
+from app.schemas import Filters, PhotoOut, ProfileOut, ProfileUpdate, PublicProfile
 from app.services import heuristic
 from app.services.embedding import profile_embedding
+from app.services.moderation import assert_clean_text
 
-PUBLIC_FIELDS = tuple(PublicProfile.model_fields)
+PUBLIC_FIELDS = tuple(k for k in PublicProfile.model_fields if k != "photos")
+
+
+def _photos_out(profile: Profile) -> list[PhotoOut]:
+    photos = list(getattr(profile, "photos", None) or [])
+    photos.sort(key=lambda p: (p.sort_order, p.id))
+    return [
+        PhotoOut(id=p.id, url=p.url, sort_order=p.sort_order, created_at=p.created_at)
+        for p in photos
+    ]
 
 
 def public_profile(profile: Profile) -> PublicProfile:
-    return PublicProfile.model_validate(profile)
+    data = PublicProfile.model_validate(profile)
+    data.photos = _photos_out(profile)
+    return data
 
 
 def profile_out(profile: Profile) -> ProfileOut:
     data = {name: getattr(profile, name) for name in PUBLIC_FIELDS}
     return ProfileOut(
         **data,
+        photos=_photos_out(profile),
         filter_city=profile.filter_city,
         same_city_preferred=profile.same_city_preferred,
         age_min=profile.age_min,
@@ -46,11 +60,22 @@ def refresh_embedding(profile: Profile) -> None:
     profile.updated_at = utcnow()
 
 
-def apply_profile_update(profile: Profile, update: ProfileUpdate) -> Profile:
+def apply_profile_update(
+    profile: Profile,
+    update: ProfileUpdate,
+    settings: Settings | None = None,
+) -> Profile:
     try:
         changes = update.changes()
     except ValueError as exc:
         raise bad_request(str(exc), "invalid_profile") from exc
+    settings = settings or get_settings()
+    if "nickname" in changes:
+        changes["nickname"] = assert_clean_text(
+            changes["nickname"], settings, field="昵称", code="nickname_blocked"
+        )
+    if "bio" in changes:
+        changes["bio"] = assert_clean_text(changes["bio"], settings, field="个人简介", code="bio_blocked")
     age_min = changes.get("age_min", profile.age_min)
     age_max = changes.get("age_max", profile.age_max)
     if age_min > age_max:
