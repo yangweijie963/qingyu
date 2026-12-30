@@ -1,0 +1,224 @@
+package com.qingyu.app.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.qingyu.app.domain.model.ChatMessage
+import com.qingyu.app.ui.theme.CoralPeach
+import com.qingyu.app.ui.theme.SoftBlush
+import com.qingyu.app.ui.theme.SunriseApricot
+import com.qingyu.app.ui.theme.WarmCream
+import com.qingyu.app.ui.vm.AppViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    matchId: String,
+    vm: AppViewModel,
+    onBack: () -> Unit
+) {
+    val matchFlow = remember(matchId) { vm.observeMatch(matchId) }
+    val messagesFlow = remember(matchId) { vm.observeMessages(matchId) }
+    val match by matchFlow.collectAsState()
+    val messages by messagesFlow.collectAsState()
+    var input by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val busy by vm.busy.collectAsState()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+
+    Scaffold(
+        containerColor = WarmCream,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(match?.peerNickname ?: "聊天")
+                        match?.let {
+                            Text(
+                                "${it.peerAge} · ${it.peerCity}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("拉黑") },
+                            onClick = {
+                                menuOpen = false
+                                vm.block(matchId, onBack)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("举报") },
+                            onClick = {
+                                menuOpen = false
+                                vm.report(matchId, onBack)
+                            }
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = WarmCream)
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding()
+        ) {
+            match?.let { session ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SunriseApricot.copy(alpha = 0.5f))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text("破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
+                        Spacer(Modifier.height(4.dp))
+                        Text(session.icebreaker, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(CoralPeach.copy(alpha = 0.15f))
+                                .clickable {
+                                    vm.sendMessage(matchId, session.icebreaker)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("一键发送破冰话题", style = MaterialTheme.typography.labelLarge, color = CoralPeach)
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { msg ->
+                    MessageBubble(msg)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("说点什么…") },
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CoralPeach,
+                        cursorColor = CoralPeach
+                    ),
+                    maxLines = 3
+                )
+                androidx.compose.material3.Button(
+                    onClick = {
+                        val t = input
+                        input = ""
+                        vm.sendMessage(matchId, t)
+                    },
+                    enabled = input.isNotBlank() && !busy && match?.blocked != true,
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Text("发送")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(msg: ChatMessage) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (msg.senderIsMe) Arrangement.End else Arrangement.Start
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (msg.senderIsMe) CoralPeach else SoftBlush)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(
+                msg.content,
+                color = if (msg.senderIsMe) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
