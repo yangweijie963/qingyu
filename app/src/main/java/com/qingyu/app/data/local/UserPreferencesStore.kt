@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.qingyu.app.domain.model.AppMode
 import com.qingyu.app.domain.model.Gender
 import com.qingyu.app.domain.model.LlmConfig
+import com.qingyu.app.domain.model.OnlineSettings
 import com.qingyu.app.domain.model.PreferenceFilters
 import com.qingyu.app.domain.model.UserPersona
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +45,15 @@ class UserPreferencesStore(private val context: Context) {
 
         val DAILY_BATCH_DATE = stringPreferencesKey("daily_batch_date")
         val DAILY_BATCH_IDS = stringPreferencesKey("daily_batch_ids")
+        val DAILY_SHOWN_DATE = stringPreferencesKey("daily_shown_date")
+        val DAILY_SHOWN_IDS = stringPreferencesKey("daily_shown_ids")
+        val DAILY_EXHAUSTED = booleanPreferencesKey("daily_exhausted")
+
+        val APP_MODE = stringPreferencesKey("app_mode")
+        val BACKEND_URL = stringPreferencesKey("backend_url")
+        val ACCESS_TOKEN = stringPreferencesKey("access_token")
+        val USER_ID = stringPreferencesKey("user_id")
+        val USERNAME = stringPreferencesKey("auth_username")
     }
 
     val personaFlow: Flow<UserPersona> = context.dataStore.data.map { p ->
@@ -82,6 +93,26 @@ class UserPreferencesStore(private val context: Context) {
         (p[Keys.DAILY_BATCH_DATE].orEmpty()) to decodeList(p[Keys.DAILY_BATCH_IDS])
     }
 
+    /** All candidate ids already presented to the user today (across refreshes). */
+    val dailyShownFlow: Flow<Triple<String, List<String>, Boolean>> = context.dataStore.data.map { p ->
+        Triple(
+            p[Keys.DAILY_SHOWN_DATE].orEmpty(),
+            decodeList(p[Keys.DAILY_SHOWN_IDS]),
+            p[Keys.DAILY_EXHAUSTED] ?: false
+        )
+    }
+
+    val onlineSettingsFlow: Flow<OnlineSettings> = context.dataStore.data.map { p ->
+        OnlineSettings(
+            mode = runCatching { AppMode.valueOf(p[Keys.APP_MODE] ?: AppMode.LOCAL.name) }
+                .getOrDefault(AppMode.LOCAL),
+            backendBaseUrl = p[Keys.BACKEND_URL] ?: "http://10.0.2.2:8000",
+            accessToken = p[Keys.ACCESS_TOKEN].orEmpty(),
+            userId = p[Keys.USER_ID].orEmpty(),
+            username = p[Keys.USERNAME].orEmpty()
+        )
+    }
+
     suspend fun savePersona(persona: UserPersona) {
         context.dataStore.edit { p ->
             p[Keys.NICKNAME] = persona.nickname
@@ -119,6 +150,7 @@ class UserPreferencesStore(private val context: Context) {
         context.dataStore.edit { p ->
             p[Keys.DAILY_BATCH_DATE] = date
             p[Keys.DAILY_BATCH_IDS] = encodeList(ids)
+            p[Keys.DAILY_EXHAUSTED] = false
         }
     }
 
@@ -126,6 +158,48 @@ class UserPreferencesStore(private val context: Context) {
         context.dataStore.edit { p ->
             p.remove(Keys.DAILY_BATCH_DATE)
             p.remove(Keys.DAILY_BATCH_IDS)
+            p[Keys.DAILY_EXHAUSTED] = false
+        }
+    }
+
+    suspend fun markDailyExhausted(exhausted: Boolean) {
+        context.dataStore.edit { p ->
+            p[Keys.DAILY_EXHAUSTED] = exhausted
+        }
+    }
+
+    suspend fun appendDailyShown(date: String, ids: List<String>) {
+        context.dataStore.edit { p ->
+            val currentDate = p[Keys.DAILY_SHOWN_DATE].orEmpty()
+            val existing = if (currentDate == date) decodeList(p[Keys.DAILY_SHOWN_IDS]) else emptyList()
+            p[Keys.DAILY_SHOWN_DATE] = date
+            p[Keys.DAILY_SHOWN_IDS] = encodeList((existing + ids).distinct())
+        }
+    }
+
+    suspend fun clearDailyShown() {
+        context.dataStore.edit { p ->
+            p.remove(Keys.DAILY_SHOWN_DATE)
+            p.remove(Keys.DAILY_SHOWN_IDS)
+            p[Keys.DAILY_EXHAUSTED] = false
+        }
+    }
+
+    suspend fun saveOnlineSettings(settings: OnlineSettings) {
+        context.dataStore.edit { p ->
+            p[Keys.APP_MODE] = settings.mode.name
+            p[Keys.BACKEND_URL] = settings.backendBaseUrl
+            p[Keys.ACCESS_TOKEN] = settings.accessToken
+            p[Keys.USER_ID] = settings.userId
+            p[Keys.USERNAME] = settings.username
+        }
+    }
+
+    suspend fun clearAuthSession() {
+        context.dataStore.edit { p ->
+            p.remove(Keys.ACCESS_TOKEN)
+            p.remove(Keys.USER_ID)
+            p.remove(Keys.USERNAME)
         }
     }
 

@@ -1,0 +1,68 @@
+name: qingyu
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-qingyu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qingyu}
+      POSTGRES_DB: ${POSTGRES_DB:-qingyu}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: docker
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-qingyu}:${POSTGRES_PASSWORD:-qingyu}@postgres:5432/${POSTGRES_DB:-qingyu}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET_FILE: /srv/data/.jwt_secret
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-10080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      ONBOARDING_TURNS: ${ONBOARDING_TURNS:-4}
+      DAILY_MATCH_LIMIT: ${DAILY_MATCH_LIMIT:-5}
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
+      DEMO_AUTO_LIKE: ${DEMO_AUTO_LIKE:-true}
+      DEMO_AUTO_REPLY: ${DEMO_AUTO_REPLY:-true}
+    volumes:
+      - backend_data:/srv/data
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+volumes:
+  postgres_data:
+  redis_data:
+  backend_data:

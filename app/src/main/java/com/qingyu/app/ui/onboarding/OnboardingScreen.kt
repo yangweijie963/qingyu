@@ -45,11 +45,12 @@ import com.qingyu.app.ui.components.PrimaryWarmButton
 import com.qingyu.app.ui.theme.CoralPeach
 import com.qingyu.app.ui.theme.SoftBlush
 import com.qingyu.app.ui.theme.WarmCream
-import kotlinx.coroutines.delay
+import com.qingyu.app.ui.vm.AppViewModel
 
 @Composable
 fun OnboardingScreen(
     nickname: String,
+    vm: AppViewModel,
     onFinished: (List<OnboardingTurn>) -> Unit
 ) {
     val turns = remember { mutableStateListOf<OnboardingTurn>() }
@@ -60,14 +61,10 @@ fun OnboardingScreen(
     val total = LocalAiEngine.onboardingTotalTurns()
 
     LaunchedEffect(Unit) {
-        delay(350)
-        turns.add(
-            OnboardingTurn(
-                "assistant",
-                "你好，$nickname～" + LocalAiEngine.onboardingAssistantMessage(0).removePrefix("你好呀～")
-            )
-        )
-        awaitingAssistant = false
+        vm.requestOnboardingReply(nickname, emptyList(), 0) { reply ->
+            turns.add(OnboardingTurn("assistant", reply))
+            awaitingAssistant = false
+        }
     }
 
     LaunchedEffect(turns.size) {
@@ -154,6 +151,10 @@ fun OnboardingScreen(
                     } else {
                         awaitingAssistant = true
                         questionIndex = nextIndex
+                        vm.requestOnboardingReply(nickname, turns.toList(), nextIndex) { reply ->
+                            turns.add(OnboardingTurn("assistant", reply))
+                            awaitingAssistant = false
+                        }
                     }
                 }
             )
@@ -165,14 +166,6 @@ fun OnboardingScreen(
                     Text("聊得差不多了，直接生成")
                 }
             }
-        }
-    }
-
-    LaunchedEffect(questionIndex, awaitingAssistant) {
-        if (awaitingAssistant && questionIndex > 0 && questionIndex < total) {
-            delay(450)
-            turns.add(OnboardingTurn("assistant", LocalAiEngine.onboardingAssistantMessage(questionIndex)))
-            awaitingAssistant = false
         }
     }
 }

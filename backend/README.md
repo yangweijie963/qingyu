@@ -1,0 +1,72 @@
+# 轻遇 Qingyu V2 后端
+
+FastAPI + SQLAlchemy Async + Pydantic v2。接口前缀 `/api/v1`，交互文档在 `/docs`，健康检查 `GET /health`。
+
+## 本地运行（零依赖）
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+默认 `APP_ENV=local`：SQLite（`./data/qingyu.db`）+ 内存缓存/PubSub。
+
+## Docker 运行
+
+在仓库根目录：
+
+```bash
+docker compose up --build
+```
+
+启动 PostgreSQL 16 + pgvector、Redis 7 和后端（8000 端口）。可用环境变量覆盖：
+
+```bash
+JWT_SECRET=... LLM_API_KEY=... docker compose up --build
+```
+
+## 测试
+
+```bash
+cd backend && pip install -r requirements.txt && pytest -q
+```
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/auth/register` | 用户名或手机号 + 密码注册 |
+| POST | `/auth/login` | 登录，返回 JWT |
+| GET | `/auth/me` | 当前用户 |
+| GET/PUT | `/profile` | 同频名片与筛选条件（PUT 支持部分更新） |
+| POST | `/onboarding/chat` | AI 引导对话，完成后生成画像与偏好向量 |
+| GET | `/matches/daily` | 每日 3–5 个推荐，`?refresh=true` 换一批 |
+| POST | `/matches/{target_user_id}/action` | `like` / `skip`，互相喜欢时创建会话 |
+| GET | `/conversations` | 会话列表 |
+| GET/POST | `/conversations/{id}/messages` | 消息记录 / 发送消息 |
+| POST | `/safety/block` | 拉黑 |
+| POST | `/safety/report` | 举报（默认同时拉黑） |
+| WS | `/ws/chat?token=<jwt>` | 实时聊天（也可用 `/api/v1/ws/chat`） |
+
+ID 以字符串返回，时间为毫秒时间戳。错误统一为 `{"detail": "中文说明", "code": "..."}`。
+
+### 引导对话
+
+- 服务端记录模式：先发 `{}` 获取开场问题，之后每次发 `{"message": "..."}`，达到 `ONBOARDING_TURNS` 轮自动完成；满 3 轮可发 `{"finish": true}` 提前完成。
+- 客户端记录模式（Android）：发 `{"nickname": "...", "messages": [{"role": "user", "content": "..."}], "finished": false}`，`finished=true` 时生成画像。
+
+### WebSocket
+
+客户端发送 `{"type": "message", "conversation_id": "1", "content": "你好", "client_msg_id": "可选"}` 或 `{"type": "ping"}`。
+服务端返回 `connected`、`ack`、`message`、`match`、`blocked`、`pong`、`error`。
+
+## 配置
+
+完整列表见 `.env.example`。
+
+- `JWT_SECRET`：未设置时自动生成随机密钥并保存到 `.jwt_secret`（本地在 SQLite 同目录，Docker 在 `backend_data` 卷）。`APP_ENV=production` 时必须显式设置。
+- `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`：OpenAI 兼容接口。未配置或调用失败时使用离线中文启发式。
+- 匹配：年龄与性别为硬筛选；`same_city_preferred` 让 `filter_city`（为空时用所在城市）的用户优先。偏好向量为 64 维，PostgreSQL 存为 pgvector，SQLite 存为 JSON。
+- 演示数据：启动时幂等写入 20 位演示用户。`DEMO_AUTO_LIKE=true` 时部分演示用户会预先喜欢新注册用户，`DEMO_AUTO_REPLY=true` 时演示用户会自动回复。

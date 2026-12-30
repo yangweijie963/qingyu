@@ -13,8 +13,11 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,7 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.qingyu.app.data.QingyuRepository
+import com.qingyu.app.data.repo.QingyuRepository
 import com.qingyu.app.ui.chat.ChatScreen
 import com.qingyu.app.ui.chat.MessagesScreen
 import com.qingyu.app.ui.home.HomeScreen
@@ -39,6 +42,7 @@ import com.qingyu.app.ui.onboarding.PersonaReviewScreen
 import com.qingyu.app.ui.onboarding.WelcomeScreen
 import com.qingyu.app.ui.profile.EditPersonaScreen
 import com.qingyu.app.ui.profile.FiltersScreen
+import com.qingyu.app.ui.profile.OnlineModeScreen
 import com.qingyu.app.ui.profile.ProfileScreen
 import com.qingyu.app.ui.profile.SettingsAiScreen
 import com.qingyu.app.ui.theme.CoralPeach
@@ -57,6 +61,14 @@ fun QingyuRoot(repository: QingyuRepository) {
     val persona by vm.persona.collectAsState()
     val bootstrapped by vm.bootstrapped.collectAsState()
     val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val status by vm.statusMessage.collectAsState()
+
+    LaunchedEffect(status) {
+        val msg = status ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        vm.clearStatusMessage()
+    }
 
     if (!bootstrapped) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -65,101 +77,122 @@ fun QingyuRoot(repository: QingyuRepository) {
         return
     }
 
-    val start = if (persona.onboardingCompleted) Routes.MAIN else Routes.WELCOME
+    // Lock start destination once after bootstrap so persona updates
+    // (onboarding complete / redo AI chat) do not recreate NavHost and skip pages.
+    val startDestination = remember {
+        if (persona.onboardingCompleted) Routes.MAIN else Routes.WELCOME
+    }
 
-    NavHost(navController = navController, startDestination = start) {
-        composable(Routes.WELCOME) {
-            WelcomeScreen(
-                initialNickname = persona.nickname,
-                onContinue = { nickname ->
-                    vm.saveNickname(nickname) {
-                        navController.navigate(Routes.ONBOARDING) {
-                            popUpTo(Routes.WELCOME) { inclusive = true }
+    Scaffold(
+        containerColor = WarmCream,
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { scaffoldPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier.padding(scaffoldPadding)
+        ) {
+            composable(Routes.WELCOME) {
+                WelcomeScreen(
+                    initialNickname = persona.nickname,
+                    onContinue = { nickname ->
+                        vm.saveNickname(nickname) {
+                            navController.navigate(Routes.ONBOARDING) {
+                                popUpTo(Routes.WELCOME) { inclusive = true }
+                            }
                         }
                     }
-                }
-            )
-        }
-        composable(Routes.ONBOARDING) {
-            OnboardingScreen(
-                nickname = persona.nickname.ifBlank { "轻遇旅人" },
-                onFinished = { turns ->
-                    vm.completeOnboarding(persona.nickname, turns) {
-                        navController.navigate(Routes.PERSONA_REVIEW) {
-                            popUpTo(Routes.ONBOARDING) { inclusive = true }
+                )
+            }
+            composable(Routes.ONBOARDING) {
+                OnboardingScreen(
+                    nickname = persona.nickname.ifBlank { "轻遇旅人" },
+                    vm = vm,
+                    onFinished = { turns ->
+                        vm.completeOnboarding(persona.nickname.ifBlank { "轻遇旅人" }, turns) {
+                            navController.navigate(Routes.PERSONA_REVIEW) {
+                                popUpTo(Routes.ONBOARDING) { inclusive = true }
+                            }
                         }
                     }
-                }
-            )
-        }
-        composable(Routes.PERSONA_REVIEW) {
-            val current by vm.persona.collectAsState()
-            PersonaReviewScreen(
-                persona = current,
-                onEdit = { navController.navigate(Routes.EDIT_PERSONA) },
-                onConfirm = {
-                    navController.navigate(Routes.MAIN) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
-            )
-        }
-        composable(Routes.MAIN) {
-            MainTabs(
-                vm = vm,
-                onOpenChat = { matchId -> navController.navigate(Routes.chat(matchId)) },
-                onEditPersona = { navController.navigate(Routes.EDIT_PERSONA) },
-                onOpenFilters = { navController.navigate(Routes.FILTERS) },
-                onOpenAiSettings = { navController.navigate(Routes.SETTINGS_AI) },
-                onRedoOnboarding = {
-                    vm.redoOnboarding {
-                        navController.navigate(Routes.ONBOARDING) {
-                            popUpTo(Routes.MAIN) { inclusive = true }
+                )
+            }
+            composable(Routes.PERSONA_REVIEW) {
+                val current by vm.persona.collectAsState()
+                PersonaReviewScreen(
+                    persona = current,
+                    onEdit = { navController.navigate(Routes.EDIT_PERSONA) },
+                    onConfirm = {
+                        navController.navigate(Routes.MAIN) {
+                            popUpTo(0) { inclusive = true }
                         }
                     }
-                }
-            )
-        }
-        composable(
-            route = Routes.CHAT,
-            arguments = listOf(navArgument("matchId") { type = NavType.StringType })
-        ) { entry ->
-            val matchId = entry.arguments?.getString("matchId").orEmpty()
-            ChatScreen(
-                matchId = matchId,
-                vm = vm,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(Routes.EDIT_PERSONA) {
-            val current by vm.persona.collectAsState()
-            EditPersonaScreen(
-                persona = current,
-                onSave = { updated ->
-                    vm.savePersona(updated) { navController.popBackStack() }
-                },
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(Routes.FILTERS) {
-            val filters by vm.filters.collectAsState()
-            FiltersScreen(
-                filters = filters,
-                onSave = { f ->
-                    vm.saveFilters(f) { navController.popBackStack() }
-                },
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(Routes.SETTINGS_AI) {
-            val config by vm.llmConfig.collectAsState()
-            SettingsAiScreen(
-                config = config,
-                onSave = { c ->
-                    vm.saveLlmConfig(c) { navController.popBackStack() }
-                },
-                onBack = { navController.popBackStack() }
-            )
+                )
+            }
+            composable(Routes.MAIN) {
+                MainTabs(
+                    vm = vm,
+                    onOpenChat = { matchId -> navController.navigate(Routes.chat(matchId)) },
+                    onEditPersona = { navController.navigate(Routes.EDIT_PERSONA) },
+                    onOpenFilters = { navController.navigate(Routes.FILTERS) },
+                    onOpenAiSettings = { navController.navigate(Routes.SETTINGS_AI) },
+                    onOpenOnline = { navController.navigate(Routes.ONLINE) },
+                    onRedoOnboarding = {
+                        vm.redoOnboarding {
+                            navController.navigate(Routes.ONBOARDING) {
+                                popUpTo(Routes.MAIN) { inclusive = false }
+                            }
+                        }
+                    }
+                )
+            }
+            composable(
+                route = Routes.CHAT,
+                arguments = listOf(navArgument("matchId") { type = NavType.StringType })
+            ) { entry ->
+                val matchId = entry.arguments?.getString("matchId").orEmpty()
+                ChatScreen(
+                    matchId = matchId,
+                    vm = vm,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.EDIT_PERSONA) {
+                val current by vm.persona.collectAsState()
+                EditPersonaScreen(
+                    persona = current,
+                    onSave = { updated ->
+                        vm.savePersona(updated) { navController.popBackStack() }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.FILTERS) {
+                val filters by vm.filters.collectAsState()
+                FiltersScreen(
+                    filters = filters,
+                    onSave = { f ->
+                        vm.saveFilters(f) { navController.popBackStack() }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.SETTINGS_AI) {
+                val config by vm.llmConfig.collectAsState()
+                SettingsAiScreen(
+                    config = config,
+                    onSave = { c ->
+                        vm.saveLlmConfig(c) { navController.popBackStack() }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.ONLINE) {
+                OnlineModeScreen(
+                    vm = vm,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
     }
 }
@@ -171,6 +204,7 @@ private fun MainTabs(
     onEditPersona: () -> Unit,
     onOpenFilters: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenOnline: () -> Unit,
     onRedoOnboarding: () -> Unit
 ) {
     val tabs = listOf(
@@ -229,6 +263,7 @@ private fun MainTabs(
                     onEditPersona = onEditPersona,
                     onOpenFilters = onOpenFilters,
                     onOpenAiSettings = onOpenAiSettings,
+                    onOpenOnline = onOpenOnline,
                     onRedoOnboarding = onRedoOnboarding
                 )
             }

@@ -3,12 +3,15 @@ package com.qingyu.app.ui.vm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.qingyu.app.data.QingyuRepository
+import com.qingyu.app.data.repo.QingyuRepository
 import com.qingyu.app.domain.matching.SwipeResult
+import com.qingyu.app.domain.model.AppMode
+import com.qingyu.app.domain.model.AuthCredentials
 import com.qingyu.app.domain.model.ChatMessage
 import com.qingyu.app.domain.model.LlmConfig
 import com.qingyu.app.domain.model.MatchSession
 import com.qingyu.app.domain.model.OnboardingTurn
+import com.qingyu.app.domain.model.OnlineSettings
 import com.qingyu.app.domain.model.PreferenceFilters
 import com.qingyu.app.domain.model.RecommendationCard
 import com.qingyu.app.domain.model.UserPersona
@@ -31,12 +34,18 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
     val llmConfig: StateFlow<LlmConfig> = repo.llmConfigFlow.stateIn(
         viewModelScope, SharingStarted.Eagerly, LlmConfig()
     )
+    val onlineSettings: StateFlow<OnlineSettings> = repo.onlineSettingsFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, OnlineSettings()
+    )
     val matches: StateFlow<List<MatchSession>> = repo.matchesFlow.stateIn(
         viewModelScope, SharingStarted.Eagerly, emptyList()
     )
 
     private val _recommendations = MutableStateFlow<List<RecommendationCard>>(emptyList())
     val recommendations: StateFlow<List<RecommendationCard>> = _recommendations.asStateFlow()
+
+    private val _dailyExhausted = MutableStateFlow(false)
+    val dailyExhausted: StateFlow<Boolean> = _dailyExhausted.asStateFlow()
 
     private val _loadingRecs = MutableStateFlow(false)
     val loadingRecs: StateFlow<Boolean> = _loadingRecs.asStateFlow()
@@ -50,18 +59,29 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
     private val _bootstrapped = MutableStateFlow(false)
     val bootstrapped: StateFlow<Boolean> = _bootstrapped.asStateFlow()
 
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
     init {
         viewModelScope.launch {
-            // Wait for first DataStore emission before UI decides start destination.
             repo.personaFlow.first()
             _bootstrapped.value = true
             refreshRecommendationsInternal(force = false)
+            val settings = repo.onlineSettingsFlow.first()
+            if (settings.canUseOnline) {
+                repo.ensureRealtimeConnected()
+            }
         }
+    }
+
+    fun clearStatusMessage() {
+        _statusMessage.value = null
     }
 
     fun saveNickname(nickname: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repo.saveNickname(nickname)
+            runCatching { repo.saveNickname(nickname) }
+                .onFailure { _statusMessage.value = it.message }
             onDone()
         }
     }
@@ -69,10 +89,29 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
     fun completeOnboarding(nickname: String, turns: List<OnboardingTurn>, onDone: () -> Unit) {
         viewModelScope.launch {
             _busy.value = true
-            repo.completeOnboarding(nickname, turns)
-            refreshRecommendationsInternal(force = true)
+            runCatching {
+                repo.completeOnboarding(nickname, turns)
+                refreshRecommendationsInternal(force = true)
+            }.onFailure { _statusMessage.value = it.message }
             _busy.value = false
             onDone()
+        }
+    }
+
+    fun requestOnboardingReply(
+        nickname: String,
+        turns: List<OnboardingTurn>,
+        questionIndex: Int,
+        onResult: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val reply = runCatching {
+                repo.nextOnboardingAssistantReply(nickname, turns, questionIndex)
+            }.getOrElse {
+                _statusMessage.value = it.message
+                com.qingyu.app.data.ai.LocalAiEngine.onboardingAssistantMessage(questionIndex)
+            }
+            onResult(reply)
         }
     }
 
@@ -85,16 +124,20 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
 
     fun savePersona(persona: UserPersona, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repo.savePersona(persona.copy(onboardingCompleted = true))
-            refreshRecommendationsInternal(force = true)
+            runCatching {
+                repo.savePersona(persona.copy(onboardingCompleted = true))
+                refreshRecommendationsInternal(force = true)
+            }.onFailure { _statusMessage.value = it.message }
             onDone()
         }
     }
 
     fun saveFilters(filters: PreferenceFilters, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repo.saveFilters(filters)
-            refreshRecommendationsInternal(force = true)
+            runCatching {
+                repo.saveFilters(filters)
+                refreshRecommendationsInternal(force = true)
+            }.onFailure { _statusMessage.value = it.message }
             onDone()
         }
     }
@@ -106,21 +149,91 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         }
     }
 
+    fun saveOnlineSettings(settings: OnlineSettings, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching {
+                repo.saveOnlineSettings(settings)
+                refreshRecommendationsInternal(force = true)
+            }.onFailure { _statusMessage.value = it.message }
+            onDone()
+        }
+    }
+
+    fun register(username: String, password: String, phone: String = "", onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repo.register(AuthCredentials(username, password, phone))
+            result.onSuccess {
+                repo.saveOnlineSettings(it.copy(mode = AppMode.ONLINE))
+                _statusMessage.value = "注册成功，已进入联机模式"
+                refreshRecommendationsInternal(force = true)
+                onDone(true)
+            }.onFailure {
+                _statusMessage.value = it.message ?: "注册失败"
+                onDone(false)
+            }
+            _busy.value = false
+        }
+    }
+
+    fun login(username: String, password: String, phone: String = "", onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repo.login(AuthCredentials(username, password, phone))
+            result.onSuccess {
+                repo.saveOnlineSettings(it.copy(mode = AppMode.ONLINE))
+                _statusMessage.value = "登录成功"
+                refreshRecommendationsInternal(force = true)
+                onDone(true)
+            }.onFailure {
+                _statusMessage.value = it.message ?: "登录失败"
+                onDone(false)
+            }
+            _busy.value = false
+        }
+    }
+
+    fun logout(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.logout()
+            val current = onlineSettings.value
+            repo.saveOnlineSettings(
+                current.copy(mode = AppMode.LOCAL, accessToken = "", userId = "", username = "")
+            )
+            _statusMessage.value = "已退出联机账号，回到本地演示"
+            refreshRecommendationsInternal(force = true)
+            onDone()
+        }
+    }
+
     fun refreshRecommendations(force: Boolean = false) {
         viewModelScope.launch { refreshRecommendationsInternal(force) }
     }
 
     private suspend fun refreshRecommendationsInternal(force: Boolean) {
         _loadingRecs.value = true
-        _recommendations.value = repo.getDailyRecommendations(forceRefresh = force)
+        runCatching {
+            val cards = repo.getDailyRecommendations(forceRefresh = force)
+            _recommendations.value = cards
+            _dailyExhausted.value = cards.isEmpty()
+        }.onFailure {
+            _statusMessage.value = it.message
+            _dailyExhausted.value = false
+        }
         _loadingRecs.value = false
     }
 
     fun forceNewBatch() {
         viewModelScope.launch {
             _loadingRecs.value = true
-            repo.refreshDailyBatch()
-            _recommendations.value = repo.getDailyRecommendations(forceRefresh = true)
+            runCatching {
+                val cards = repo.refreshDailyBatch()
+                _recommendations.value = cards
+                _dailyExhausted.value = cards.isEmpty()
+                if (cards.isEmpty()) {
+                    _statusMessage.value = "今日可推荐的新朋友暂时看完啦"
+                }
+            }.onFailure { _statusMessage.value = it.message }
             _loadingRecs.value = false
         }
     }
@@ -137,13 +250,16 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
 
     private fun handleSwipe(card: RecommendationCard, like: Boolean) {
         viewModelScope.launch {
-            when (val result = repo.swipe(card, like)) {
-                is SwipeResult.MutualMatch -> _mutualMatch.value = result.session
-                else -> Unit
-            }
+            runCatching {
+                when (val result = repo.swipe(card, like)) {
+                    is SwipeResult.MutualMatch -> _mutualMatch.value = result.session
+                    else -> Unit
+                }
+            }.onFailure { _statusMessage.value = it.message }
             _recommendations.value = _recommendations.value.filter { it.profile.id != card.profile.id }
+            // Do NOT auto-load another batch when empty — show「今日推荐已看完」.
             if (_recommendations.value.isEmpty()) {
-                refreshRecommendationsInternal(force = false)
+                _dailyExhausted.value = true
             }
         }
     }
@@ -153,9 +269,9 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
     }
 
     fun observeMessages(matchId: String): StateFlow<List<ChatMessage>> {
-        // Per-screen collection via repo flow is preferred; expose helper for ChatScreen
         val flow = MutableStateFlow<List<ChatMessage>>(emptyList())
         viewModelScope.launch {
+            repo.ensureRealtimeConnected()
             repo.observeMessages(matchId).collect { flow.value = it }
         }
         return flow
@@ -173,21 +289,24 @@ class AppViewModel(private val repo: QingyuRepository) : ViewModel() {
         if (text.isBlank()) return
         viewModelScope.launch {
             _busy.value = true
-            repo.sendMessage(matchId, text.trim())
+            runCatching { repo.sendMessage(matchId, text.trim()) }
+                .onFailure { _statusMessage.value = it.message }
             _busy.value = false
         }
     }
 
     fun block(matchId: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repo.blockMatch(matchId)
+            runCatching { repo.blockMatch(matchId) }
+                .onFailure { _statusMessage.value = it.message }
             onDone()
         }
     }
 
     fun report(matchId: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repo.reportMatch(matchId)
+            runCatching { repo.reportMatch(matchId) }
+                .onFailure { _statusMessage.value = it.message }
             onDone()
         }
     }

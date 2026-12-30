@@ -1,0 +1,14 @@
+[project]
+name = "qingyu-backend"
+version = "2.0.0"
+description = "轻遇 Qingyu V2 FastAPI backend"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
