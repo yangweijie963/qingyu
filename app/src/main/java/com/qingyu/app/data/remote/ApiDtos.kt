@@ -263,7 +263,7 @@ fun DailyMatchDto.toCard(): RecommendationCard {
     )
     return RecommendationCard(
         profile = profile,
-        matchScore = matchScore,
+        matchScore = com.qingyu.app.domain.matching.PreferenceMatcher.featuredMatchScore(matchScore),
         matchReason = matchReason,
         icebreaker = icebreaker
     )

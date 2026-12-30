@@ -86,6 +86,15 @@ object PreferenceMatcher {
         return score.coerceIn(0f, 100f)
     }
 
+    /**
+     * Maps a raw 0–100 affinity score into a featured「精选同频」display range (68–96)
+     * while preserving relative ranking / spacing.
+     */
+    fun featuredMatchScore(raw: Float): Float {
+        val t = raw.coerceIn(0f, 100f) / 100f
+        return (68f + t * 28f).coerceIn(68f, 96f)
+    }
+
     fun rankRecommendations(
         pool: List<DemoProfile>,
         persona: UserPersona,
@@ -95,11 +104,12 @@ object PreferenceMatcher {
     ): List<RecommendationCard> {
         return filterProfiles(pool, persona, filters, excludedIds)
             .map { profile ->
-                val s = score(profile, persona, filters)
+                val raw = score(profile, persona, filters)
+                val featured = featuredMatchScore(raw)
                 RecommendationCard(
                     profile = profile,
-                    matchScore = s,
-                    matchReason = buildMatchReason(profile, persona, filters, s),
+                    matchScore = featured,
+                    matchReason = buildMatchReason(profile, persona, filters, featured),
                     icebreaker = buildIcebreaker(profile, persona)
                 )
             }
@@ -159,7 +169,9 @@ object PreferenceMatcher {
         existing: UserPersona = UserPersona()
     ): UserPersona {
         val blob = answers.joinToString("\n")
-        val interests = extractInterests(blob)
+        val extractedInterests = extractInterests(blob)
+        // Keep prior interests when the local heuristic finds none, so chips / bio / interests stay in sync.
+        val interests = extractedInterests.ifEmpty { existing.interests }
         val city = extractCity(blob) ?: existing.city
         val style = extractCommunicationStyle(blob).ifBlank { existing.communicationStyle }
         val lookingFor = extractLookingFor(blob).ifBlank { existing.lookingFor }
@@ -175,14 +187,14 @@ object PreferenceMatcher {
                 if (isNotEmpty()) append(' ')
                 append("希望遇见：$lookingFor。")
             }
-        }.ifBlank { "一个愿意慢慢认识新朋友的人。" }
+        }.ifBlank { existing.bio.ifBlank { "一个愿意慢慢认识新朋友的人。" } }
 
         return existing.copy(
             nickname = nickname.ifBlank { existing.nickname }.ifBlank { "轻遇旅人" },
             age = age,
             gender = gender,
             city = city,
-            interests = interests.ifEmpty { existing.interests },
+            interests = interests,
             communicationStyle = style.ifBlank { "真诚、轻松、不端着" },
             lookingFor = lookingFor.ifBlank { "聊得来、节奏合拍的朋友" },
             bio = bio,

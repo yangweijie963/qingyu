@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +47,7 @@ import com.qingyu.app.data.ai.LocalAiEngine
 import com.qingyu.app.domain.model.OnboardingTurn
 import com.qingyu.app.ui.components.PrimaryWarmButton
 import com.qingyu.app.ui.theme.CoralPeach
+import com.qingyu.app.ui.theme.InkBrown
 import com.qingyu.app.ui.theme.SoftBlush
 import com.qingyu.app.ui.theme.WarmCream
 import com.qingyu.app.ui.vm.AppViewModel
@@ -51,6 +56,7 @@ import com.qingyu.app.ui.vm.AppViewModel
 fun OnboardingScreen(
     nickname: String,
     vm: AppViewModel,
+    onBack: (() -> Unit)? = null,
     onFinished: (List<OnboardingTurn>) -> Unit
 ) {
     val turns = remember { mutableStateListOf<OnboardingTurn>() }
@@ -80,19 +86,43 @@ fun OnboardingScreen(
             .statusBarsPadding()
             .imePadding()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("同频对话", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "轻松聊几句，帮你生成可编辑的同频名片",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回",
+                            tint = InkBrown
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(
+                            start = if (onBack != null) 0.dp else 8.dp,
+                            end = 8.dp
+                        )
+                ) {
+                    Text("同频对话", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "轻松聊几句，帮你生成可编辑的同频名片",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(
                 progress = { ((questionIndex).toFloat() / total).coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
                     .height(6.dp)
                     .clip(RoundedCornerShape(50)),
                 color = CoralPeach,

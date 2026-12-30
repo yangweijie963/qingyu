@@ -4,13 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,9 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.qingyu.app.ui.components.PrimaryWarmButton
 import com.qingyu.app.ui.components.SoftCard
-import com.qingyu.app.ui.theme.CoralPeach
 import com.qingyu.app.ui.theme.WarmCream
 import com.qingyu.app.ui.vm.AppViewModel
 
@@ -85,11 +87,21 @@ fun AccountSecurityScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(16.dp))
-                PrimaryWarmButton(
-                    text = "注销账号",
+                Button(
+                    onClick = { confirmOpen = true },
                     enabled = !busy,
-                    onClick = { confirmOpen = true }
-                )
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                        disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+                    )
+                ) {
+                    Text("注销账号", style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }
@@ -111,7 +123,7 @@ fun AccountSecurityScreen(
                         }
                     }
                 ) {
-                    Text("确认注销", color = CoralPeach)
+                    Text("确认注销", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
