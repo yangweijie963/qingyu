@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,8 +54,10 @@ fun HomeScreen(
 ) {
     val recs by vm.recommendations.collectAsState()
     val loading by vm.loadingRecs.collectAsState()
+    val exhausted by vm.dailyExhausted.collectAsState()
     val mutual by vm.mutualMatch.collectAsState()
     val persona by vm.persona.collectAsState()
+    val online by vm.onlineSettings.collectAsState()
 
     Box(
         modifier = Modifier
@@ -80,6 +81,11 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            if (online.canUseOnline) "联机模式 · 每日一批" else "本地演示 · 每日一批",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CoralPeach
+                        )
                     }
                     IconButton(onClick = { vm.forceNewBatch() }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新一批", tint = CoralPeach)
@@ -98,18 +104,24 @@ fun HomeScreen(
                         CircularProgressIndicator(color = CoralPeach)
                     }
                 }
-            } else if (recs.isEmpty()) {
+            } else if (recs.isEmpty() || exhausted) {
                 item {
                     SoftCard {
-                        Text("今天的推荐看完啦", style = MaterialTheme.typography.titleMedium)
+                        Text("今日推荐已看完", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "可以刷新一批新的推荐，或到「我的」调整偏好后再来。",
+                            "今天的同频推荐已经全部看过啦。可以手动刷新优先拉取尚未展示过的朋友，或到「我的」调整偏好后再来。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(16.dp))
-                        PrimaryWarmButton("换一批推荐", onClick = { vm.resetSwipesAndRefresh() })
+                        PrimaryWarmButton("刷新一批（优先未看过）", onClick = { vm.forceNewBatch() })
+                        if (!online.canUseOnline) {
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = { vm.resetSwipesAndRefresh() }) {
+                                Text("演示：清空划卡记录后重来")
+                            }
+                        }
                     }
                 }
             } else {
@@ -207,7 +219,7 @@ private fun RecommendationCardView(
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(
+            OutlinedAction(
                 onClick = onSkip,
                 modifier = Modifier.weight(1f)
             ) {
@@ -224,7 +236,7 @@ private fun RecommendationCardView(
 }
 
 @Composable
-private fun TextButton(
+private fun OutlinedAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
