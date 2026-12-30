@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.qingyu.app.domain.model.RecommendationCard
+import com.qingyu.app.ui.components.AvatarBubble
 import com.qingyu.app.ui.components.PrimaryWarmButton
 import com.qingyu.app.ui.components.SoftCard
 import com.qingyu.app.ui.components.TagRow
@@ -46,6 +47,7 @@ import com.qingyu.app.ui.theme.SoftBlush
 import com.qingyu.app.ui.theme.SunriseApricot
 import com.qingyu.app.ui.theme.WarmCream
 import com.qingyu.app.ui.vm.AppViewModel
+import com.qingyu.app.util.MediaUrls
 
 @Composable
 fun HomeScreen(
@@ -58,6 +60,7 @@ fun HomeScreen(
     val mutual by vm.mutualMatch.collectAsState()
     val persona by vm.persona.collectAsState()
     val online by vm.onlineSettings.collectAsState()
+    val mediaBase by vm.mediaBaseUrl.collectAsState()
 
     Box(
         modifier = Modifier
@@ -128,6 +131,7 @@ fun HomeScreen(
                 items(recs, key = { it.profile.id }) { card ->
                     RecommendationCardView(
                         card = card,
+                        avatarUrl = MediaUrls.resolve(mediaBase, card.profile.avatarUrl),
                         onLike = { vm.onLike(card) },
                         onSkip = { vm.onSkip(card) }
                     )
@@ -153,6 +157,7 @@ fun HomeScreen(
 @Composable
 private fun RecommendationCardView(
     card: RecommendationCard,
+    avatarUrl: String? = null,
     onLike: () -> Unit,
     onSkip: () -> Unit
 ) {
@@ -162,14 +167,25 @@ private fun RecommendationCardView(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(card.profile.nickname, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "${card.profile.age} 岁 · ${card.profile.city}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AvatarBubble(
+                    name = card.profile.nickname,
+                    avatarUrl = avatarUrl,
+                    size = 56.dp
                 )
+                Column {
+                    Text(card.profile.nickname, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${card.profile.age} 岁 · ${card.profile.city}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Box(
                 modifier = Modifier

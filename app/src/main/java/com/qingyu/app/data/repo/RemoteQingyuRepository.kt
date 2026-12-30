@@ -1,5 +1,6 @@
 package com.qingyu.app.data.repo
 
+import android.content.Context
 import com.qingyu.app.data.local.AppDatabase
 import com.qingyu.app.data.local.MatchEntity
 import com.qingyu.app.data.local.MessageEntity
@@ -9,6 +10,7 @@ import com.qingyu.app.data.remote.ApiClientFactory
 import com.qingyu.app.data.remote.ChatTurnDto
 import com.qingyu.app.data.remote.ChatWebSocketClient
 import com.qingyu.app.data.remote.LoginRequest
+import com.qingyu.app.data.remote.MarkReadRequest
 import com.qingyu.app.data.remote.MatchActionRequest
 import com.qingyu.app.data.remote.OnboardingChatRequest
 import com.qingyu.app.data.remote.QingyuApi
@@ -31,6 +33,8 @@ import com.qingyu.app.domain.model.OnlineSettings
 import com.qingyu.app.domain.model.PreferenceFilters
 import com.qingyu.app.domain.model.RecommendationCard
 import com.qingyu.app.domain.model.UserPersona
+import com.qingyu.app.notify.QingyuNotifier
+import com.qingyu.app.util.ActiveChatTracker
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,11 +43,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class RemoteQingyuRepository(
     private val db: AppDatabase,
     private val prefs: UserPreferencesStore,
+    private val appContext: Context? = null,
+    private val notifier: QingyuNotifier? = null,
     private val http: OkHttpClient = ApiClientFactory.httpClient(),
     private val moshi: Moshi = ApiClientFactory.moshi,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -62,6 +71,7 @@ class RemoteQingyuRepository(
     override val filtersFlow: Flow<PreferenceFilters> = prefs.filtersFlow
     override val llmConfigFlow: Flow<LlmConfig> = prefs.llmConfigFlow
     override val onlineSettingsFlow: Flow<OnlineSettings> = prefs.onlineSettingsFlow
+    override val notificationsEnabledFlow: Flow<Boolean> = prefs.notificationsEnabledFlow
 
     override val matchesFlow: Flow<List<MatchSession>> =
         db.matchDao().observeAll().map { list ->
@@ -111,6 +121,28 @@ class RemoteQingyuRepository(
         val current = prefs.personaFlow.first()
         savePersona(current.copy(nickname = nickname.trim().ifBlank { "轻遇旅人" }))
     }
+
+    override suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.saveNotificationsEnabled(enabled)
+
+    override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String {
+        val type = mimeType.ifBlank { "image/jpeg" }.toMediaTypeOrNull()
+        val body = imageBytes.toRequestBody(type)
+        val part = MultipartBody.Part.createFormData("file", "avatar.jpg", body)
+        val profile = remoteCall { api().uploadAvatar(bearer(), part) }
+        val current = prefs.personaFlow.first()
+        val url = profile.avatarUrl
+        prefs.savePersona(current.copy(avatarUrl = url))
+        return url.orEmpty()
+    }
+
+    override suspend fun markConversationRead(matchId: String) {
+        db.matchDao().clearUnread(matchId)
+        runCatching {
+            remoteCall { api().markRead(bearer(), matchId, MarkReadRequest()) }
+        }
+    }
+
+    override suspend fun mediaBaseUrl(): String = prefs.onlineSettingsFlow.first().backendBaseUrl
 
     override suspend fun savePersona(persona: UserPersona) {
         prefs.savePersona(persona)
@@ -219,6 +251,7 @@ class RemoteQingyuRepository(
                 peerNickname = response.peer?.nickname ?: card.profile.nickname,
                 peerAge = response.peer?.age ?: card.profile.age,
                 peerCity = response.peer?.city ?: card.profile.city,
+                peerAvatarUrl = response.peer?.avatarUrl ?: card.profile.avatarUrl,
                 icebreaker = response.icebreaker ?: card.icebreaker,
                 matchReason = response.matchReason ?: card.matchReason,
                 createdAt = System.currentTimeMillis(),
@@ -392,13 +425,15 @@ class RemoteQingyuRepository(
                     peerNickname = c.peerNickname,
                     peerAge = c.peerAge,
                     peerCity = c.peerCity,
+                    peerAvatarUrl = c.peerAvatarUrl,
                     icebreaker = c.icebreaker,
                     matchReason = c.matchReason,
                     createdAt = c.createdAt,
                     blocked = c.blocked,
                     reported = c.reported,
                     lastMessagePreview = c.lastMessagePreview,
-                    lastMessageAt = c.lastMessageAt
+                    lastMessageAt = c.lastMessageAt,
+                    unreadCount = c.unreadCount
                 )
             )
             runCatching {
@@ -420,22 +455,72 @@ class RemoteQingyuRepository(
     }
 
     private suspend fun persistIncoming(envelope: WsEnvelope) {
-        if (envelope.type != "chat.message" && envelope.type != "message") return
-        val conversationId = envelope.conversationId ?: return
-        val content = envelope.content ?: return
-        val me = prefs.onlineSettingsFlow.first().userId
-        val id = envelope.messageId ?: MatchStateMachine.newMessageId()
-        val createdAt = envelope.createdAt ?: System.currentTimeMillis()
-        db.messageDao().insert(
-            MessageEntity(
-                id = id,
-                matchId = conversationId,
-                senderIsMe = envelope.senderId == me,
-                content = content,
-                createdAt = createdAt
-            )
-        )
-        db.matchDao().updatePreview(conversationId, content, createdAt)
+        when (envelope.type) {
+            "new_match", "match" -> {
+                val conversationId = envelope.conversationId ?: envelope.conversation?.id ?: return
+                val c = envelope.conversation
+                if (c != null) {
+                    db.matchDao().upsert(
+                        MatchEntity(
+                            matchId = c.id,
+                            peerId = c.peerId,
+                            peerNickname = c.peerNickname,
+                            peerAge = c.peerAge,
+                            peerCity = c.peerCity,
+                            peerAvatarUrl = c.peerAvatarUrl,
+                            icebreaker = c.icebreaker,
+                            matchReason = c.matchReason,
+                            createdAt = c.createdAt,
+                            blocked = c.blocked,
+                            reported = c.reported,
+                            lastMessagePreview = c.lastMessagePreview.ifBlank { c.icebreaker },
+                            lastMessageAt = c.lastMessageAt.takeIf { it > 0 } ?: c.createdAt,
+                            unreadCount = c.unreadCount
+                        )
+                    )
+                } else {
+                    runCatching { refreshConversationsCache() }
+                }
+                maybeNotifyMatch(c?.peerNickname.orEmpty(), conversationId)
+            }
+            "new_message", "message", "chat.message" -> {
+                val conversationId = envelope.conversationId ?: return
+                val content = envelope.content ?: return
+                val me = prefs.onlineSettingsFlow.first().userId
+                val fromPeer = envelope.senderId != null && envelope.senderId != me
+                val id = envelope.messageId ?: MatchStateMachine.newMessageId()
+                val createdAt = envelope.createdAt ?: System.currentTimeMillis()
+                db.messageDao().insert(
+                    MessageEntity(
+                        id = id,
+                        matchId = conversationId,
+                        senderIsMe = envelope.senderId == me,
+                        content = content,
+                        createdAt = createdAt
+                    )
+                )
+                val open = ActiveChatTracker.openMatchId == conversationId
+                if (fromPeer && !open) {
+                    db.matchDao().updatePreviewAndBumpUnread(conversationId, content, createdAt, delta = 1)
+                    maybeNotifyMessage(conversationId, content)
+                } else {
+                    db.matchDao().updatePreview(conversationId, content, createdAt)
+                    if (open) db.matchDao().clearUnread(conversationId)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private suspend fun maybeNotifyMatch(peerNickname: String, conversationId: String) {
+        if (!prefs.notificationsEnabledFlow.first()) return
+        notifier?.notifyNewMatch(peerNickname, conversationId)
+    }
+
+    private suspend fun maybeNotifyMessage(conversationId: String, content: String) {
+        if (!prefs.notificationsEnabledFlow.first()) return
+        val match = db.matchDao().getById(conversationId)
+        notifier?.notifyNewMessage(match?.peerNickname.orEmpty(), content, conversationId)
     }
 
     private fun MatchEntity.toDomain() = MatchSession(
@@ -444,13 +529,15 @@ class RemoteQingyuRepository(
         peerNickname = peerNickname,
         peerAge = peerAge,
         peerCity = peerCity,
+        peerAvatarUrl = peerAvatarUrl,
         icebreaker = icebreaker,
         matchReason = matchReason,
         createdAt = createdAt,
         blocked = blocked,
         reported = reported,
         lastMessagePreview = lastMessagePreview,
-        lastMessageAt = lastMessageAt
+        lastMessageAt = lastMessageAt,
+        unreadCount = unreadCount
     )
 
     private fun MatchSession.toEntity() = MatchEntity(
@@ -459,13 +546,15 @@ class RemoteQingyuRepository(
         peerNickname = peerNickname,
         peerAge = peerAge,
         peerCity = peerCity,
+        peerAvatarUrl = peerAvatarUrl,
         icebreaker = icebreaker,
         matchReason = matchReason,
         createdAt = createdAt,
         blocked = blocked,
         reported = reported,
         lastMessagePreview = lastMessagePreview,
-        lastMessageAt = lastMessageAt
+        lastMessageAt = lastMessageAt,
+        unreadCount = unreadCount
     )
 
     private fun ChatMessage.toEntity() = MessageEntity(

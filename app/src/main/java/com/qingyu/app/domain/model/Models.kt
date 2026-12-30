@@ -22,6 +22,7 @@ data class UserPersona(
     val lookingFor: String = "",
     val bio: String = "",
     val tags: List<String> = emptyList(),
+    val avatarUrl: String? = null,
     val onboardingCompleted: Boolean = false
 )
 
@@ -44,6 +45,7 @@ data class DemoProfile(
     val communicationStyle: String,
     val lookingFor: String,
     val tags: List<String>,
+    val avatarUrl: String? = null,
     /** Probability this demo user will mutual-like the current user (0..1). */
     val mutualLikeChance: Float = 0.55f
 )
@@ -61,13 +63,15 @@ data class MatchSession(
     val peerNickname: String,
     val peerAge: Int,
     val peerCity: String,
+    val peerAvatarUrl: String? = null,
     val icebreaker: String,
     val matchReason: String,
     val createdAt: Long,
     val blocked: Boolean = false,
     val reported: Boolean = false,
     val lastMessagePreview: String = "",
-    val lastMessageAt: Long = 0L
+    val lastMessageAt: Long = 0L,
+    val unreadCount: Int = 0
 )
 
 data class ChatMessage(

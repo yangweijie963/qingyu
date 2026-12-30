@@ -27,6 +27,7 @@ class ModeAwareQingyuRepository(
     override val llmConfigFlow: Flow<LlmConfig> = local.llmConfigFlow
     override val onlineSettingsFlow: Flow<OnlineSettings> = local.onlineSettingsFlow
     override val matchesFlow: Flow<List<MatchSession>> = local.matchesFlow
+    override val notificationsEnabledFlow: Flow<Boolean> = local.notificationsEnabledFlow
 
     private suspend fun active(): QingyuRepository {
         val settings = onlineSettingsFlow.first()
@@ -40,6 +41,11 @@ class ModeAwareQingyuRepository(
     override suspend fun savePersona(persona: UserPersona) = active().savePersona(persona)
     override suspend fun saveFilters(filters: PreferenceFilters) = active().saveFilters(filters)
     override suspend fun saveLlmConfig(config: LlmConfig) = local.saveLlmConfig(config)
+    override suspend fun setNotificationsEnabled(enabled: Boolean) = local.setNotificationsEnabled(enabled)
+    override suspend fun updateAvatar(imageBytes: ByteArray, mimeType: String): String =
+        active().updateAvatar(imageBytes, mimeType)
+    override suspend fun markConversationRead(matchId: String) = active().markConversationRead(matchId)
+    override suspend fun mediaBaseUrl(): String = active().mediaBaseUrl()
 
     override suspend fun saveOnlineSettings(settings: OnlineSettings) {
         local.saveOnlineSettings(settings)

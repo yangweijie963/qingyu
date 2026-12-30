@@ -1,0 +1,37 @@
+# 轻遇生产反代：自动申请 Let's Encrypt 证书
+# QINGYU_DOMAIN 由 docker compose 环境变量注入，例如 meet.example.com
+
+{$QINGYU_DOMAIN} {
+	encode gzip
+
+	# 头像等静态文件
+	handle /uploads/* {
+		reverse_proxy backend:8000
+	}
+
+	# WebSocket 实时聊天
+	handle /ws/* {
+		reverse_proxy backend:8000
+	}
+
+	# REST API（含 /api/v1/ws/chat）
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# 健康探针
+	handle /health* {
+		reverse_proxy backend:8000
+	}
+	handle /readyz {
+		reverse_proxy backend:8000
+	}
+	handle /healthz {
+		reverse_proxy backend:8000
+	}
+
+	# 默认落到 API（可选扩展落地页）
+	handle {
+		reverse_proxy backend:8000
+	}
+}

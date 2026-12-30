@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     demo_auto_like: bool = True
     demo_auto_reply: bool = True
 
+    # Avatar uploads (V3)
+    upload_dir: str = "uploads"
+    avatar_subdir: str = "avatars"
+    avatar_max_bytes: int = 5 * 1024 * 1024
+    avatar_size: int = 512
+    public_base_url: str = ""
+
     @field_validator("app_env")
     @classmethod
     def _lower_env(cls, value: str) -> str:
@@ -114,6 +121,19 @@ class Settings(BaseSettings):
         if not raw or raw == ":memory:":
             return None
         return Path(raw)
+
+    @property
+    def upload_root(self) -> Path:
+        path = Path(self.upload_dir)
+        if not path.is_absolute():
+            db_path = self.sqlite_path()
+            base = db_path.parent if db_path is not None else Path(".")
+            path = (base / path).resolve()
+        return path
+
+    @property
+    def avatar_dir(self) -> Path:
+        return self.upload_root / self.avatar_subdir
 
     def _generated_secret(self) -> str:
         if self.app_env in {"prod", "production"} and not self.is_sqlite:

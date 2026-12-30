@@ -31,7 +31,9 @@ class UserPreferencesStore(private val context: Context) {
         val LOOKING_FOR = stringPreferencesKey("looking_for")
         val BIO = stringPreferencesKey("bio")
         val TAGS = stringPreferencesKey("tags")
+        val AVATAR_URL = stringPreferencesKey("avatar_url")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
 
         val FILTER_CITY = stringPreferencesKey("filter_city")
         val SAME_CITY = booleanPreferencesKey("same_city")
@@ -67,8 +69,13 @@ class UserPreferencesStore(private val context: Context) {
             lookingFor = p[Keys.LOOKING_FOR].orEmpty(),
             bio = p[Keys.BIO].orEmpty(),
             tags = decodeList(p[Keys.TAGS]),
+            avatarUrl = p[Keys.AVATAR_URL]?.takeIf { it.isNotBlank() },
             onboardingCompleted = p[Keys.ONBOARDING_DONE] ?: false
         )
+    }
+
+    val notificationsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { p ->
+        p[Keys.NOTIFICATIONS_ENABLED] ?: true
     }
 
     val filtersFlow: Flow<PreferenceFilters> = context.dataStore.data.map { p ->
@@ -124,7 +131,15 @@ class UserPreferencesStore(private val context: Context) {
             p[Keys.LOOKING_FOR] = persona.lookingFor
             p[Keys.BIO] = persona.bio
             p[Keys.TAGS] = encodeList(persona.tags)
+            val avatar = persona.avatarUrl?.trim().orEmpty()
+            if (avatar.isBlank()) p.remove(Keys.AVATAR_URL) else p[Keys.AVATAR_URL] = avatar
             p[Keys.ONBOARDING_DONE] = persona.onboardingCompleted
+        }
+    }
+
+    suspend fun saveNotificationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { p ->
+            p[Keys.NOTIFICATIONS_ENABLED] = enabled
         }
     }
 

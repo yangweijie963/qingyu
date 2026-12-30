@@ -24,10 +24,14 @@ def message_out(message: Message, viewer_id: int | None = None) -> MessageOut:
     return out
 
 
-def message_event(message: MessageOut, kind: str = "message") -> dict:
+def message_event(message: MessageOut, kind: str = "new_message") -> dict:
     """WebSocket envelope with flat fields for the Android client plus the full message."""
+    # V3 primary type is new_message; keep legacy "message"/"ack" for older clients.
+    event_type = kind
+    if kind == "message":
+        event_type = "new_message"
     event = {
-        "type": kind,
+        "type": event_type,
         "conversation_id": message.conversation_id,
         "message_id": message.id,
         "content": message.content,
@@ -37,8 +41,24 @@ def message_event(message: MessageOut, kind: str = "message") -> dict:
         "message": message.model_dump(mode="json", exclude={"sender_is_me"}),
     }
     if kind == "ack":
+        event["type"] = "ack"
         event["ack"] = True
     return event
+
+
+async def unread_count_for(session: AsyncSession, conversation: Conversation, viewer_id: int) -> int:
+    cursor = conversation.last_read_msg_id_of(viewer_id)
+    return int(
+        (
+            await session.execute(
+                select(func.count(Message.id)).where(
+                    Message.conversation_id == conversation.id,
+                    Message.sender_id != viewer_id,
+                    Message.id > cursor,
+                )
+            )
+        ).scalar_one()
+    )
 
 
 async def conversation_out(session: AsyncSession, conversation: Conversation, viewer_id: int) -> ConversationOut:
@@ -49,19 +69,22 @@ async def conversation_out(session: AsyncSession, conversation: Conversation, vi
             select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.desc()).limit(1)
         )
     ).scalars().first()
+    peer_profile = public_profile(peer)
     return ConversationOut(
         id=conversation.id,
         peer_id=peer_id,
         peer_nickname=peer.nickname,
         peer_age=peer.age,
         peer_city=peer.city,
-        peer=public_profile(peer),
+        peer_avatar_url=peer_profile.avatar_url,
+        peer=peer_profile,
         icebreaker=conversation.icebreaker,
         match_reason=conversation.match_reason,
         created_at=conversation.created_at,
         last_message_at=conversation.last_message_at,
         last_message_preview=last.content if last else conversation.icebreaker,
         last_message=message_out(last, viewer_id) if last else None,
+        unread_count=await unread_count_for(session, conversation, viewer_id),
     )
 
 
@@ -214,7 +237,7 @@ async def send_message(
     if not created:
         return out, None
 
-    await manager.push([sender_id, peer_id], message_event(out), origin)
+    await manager.push([sender_id, peer_id], message_event(out, "new_message"), origin)
 
     if not settings.demo_auto_reply:
         return out, None
@@ -246,5 +269,35 @@ async def send_message(
     reply_text = (reply_text or heuristic.demo_reply(peer.profile, conversation.icebreaker, content, count))[:2000]
     reply, _ = await _store_message(session, conversation, peer_id, reply_text, None)
     reply_out = message_out(reply)
-    await manager.push([sender_id], message_event(reply_out), origin)
+    await manager.push([sender_id], message_event(reply_out, "new_message"), origin)
     return out, reply_out
+
+
+async def mark_conversation_read(
+    session: AsyncSession,
+    conversation_id: int,
+    user_id: int,
+    message_id: int | None = None,
+) -> tuple[Conversation, int]:
+    conversation = await get_member_conversation(session, conversation_id, user_id)
+    if message_id is None:
+        latest = (
+            await session.execute(
+                select(func.max(Message.id)).where(Message.conversation_id == conversation_id)
+            )
+        ).scalar_one()
+        message_id = int(latest or 0)
+    else:
+        exists = (
+            await session.execute(
+                select(Message.id).where(
+                    Message.conversation_id == conversation_id, Message.id == message_id
+                )
+            )
+        ).scalar_one_or_none()
+        if exists is None:
+            raise not_found("消息不存在", "message_not_found")
+    conversation.set_last_read_msg_id(user_id, message_id)
+    await session.commit()
+    unread = await unread_count_for(session, conversation, user_id)
+    return conversation, unread

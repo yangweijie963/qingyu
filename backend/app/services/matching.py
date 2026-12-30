@@ -340,9 +340,12 @@ async def act_on_match(
     if created:
         peer_view = await conversation_out(session, conversation, target_id)
         for uid, view in ((target_id, peer_view), (user_id, out)):
-            await manager.push(
-                [uid], {"type": "match", "conversation_id": view.id, "conversation": view.model_dump(mode="json")}
-            )
+            payload = {
+                "type": "new_match",
+                "conversation_id": view.id,
+                "conversation": view.model_dump(mode="json"),
+            }
+            await manager.push([uid], payload)
     return MatchActionResponse(
         target_user_id=target_id, action=action, mutual_match=True,
         conversation_id=conversation.id, icebreaker=conversation.icebreaker,

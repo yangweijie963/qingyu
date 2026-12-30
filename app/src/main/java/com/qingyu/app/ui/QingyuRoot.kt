@@ -7,7 +7,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -197,6 +200,7 @@ fun QingyuRoot(repository: QingyuRepository) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainTabs(
     vm: AppViewModel,
@@ -215,6 +219,8 @@ private fun MainTabs(
     val tabNav = rememberNavController()
     val backStack by tabNav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route ?: "home"
+    val matches by vm.matches.collectAsState()
+    val unreadTotal = matches.sumOf { it.unreadCount.coerceAtLeast(0) }
 
     Scaffold(
         containerColor = WarmCream,
@@ -232,7 +238,21 @@ private fun MainTabs(
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        icon = {
+                            if (tab.route == "messages" && unreadTotal > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(containerColor = CoralPeach) {
+                                            Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
+                                        }
+                                    }
+                                ) {
+                                    Icon(tab.icon, contentDescription = tab.label)
+                                }
+                            } else {
+                                Icon(tab.icon, contentDescription = tab.label)
+                            }
+                        },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = CoralPeach,

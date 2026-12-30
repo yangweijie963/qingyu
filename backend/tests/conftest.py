@@ -24,6 +24,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
         demo_auto_reply=False,
         onboarding_turns=4,
         daily_match_limit=5,
+        upload_dir=str(tmp_path / "uploads"),
     )
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -61,6 +62,9 @@ class Account:
 
     def put(self, path, json=None, **kw):
         return self.client.put(API + path, headers=self.headers, json=json, **kw)
+
+    def post_multipart(self, path, files=None, data=None, **kw):
+        return self.client.post(API + path, headers=self.headers, files=files, data=data, **kw)
 
     def ws(self, path="/ws/chat"):
         return self.client.websocket_connect(f"{path}?token={self.token}")

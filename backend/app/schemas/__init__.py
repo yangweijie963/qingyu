@@ -138,6 +138,7 @@ class UserOut(ORMModel):
     username: str = ""
     phone: str | None = None
     nickname: str = ""
+    avatar_url: str | None = None
     onboarding_completed: bool = False
     created_at: Millis
 
@@ -162,6 +163,16 @@ class Filters(BaseModel):
     gender_preference: str = "any"
 
 
+def _empty_avatar_to_none(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+AvatarUrl = Annotated[str | None, BeforeValidator(_empty_avatar_to_none)]
+
+
 class PublicProfile(ORMModel):
     user_id: Id
     nickname: str
@@ -175,7 +186,7 @@ class PublicProfile(ORMModel):
     values: list[str]
     looking_for: str
     preference_summary: str
-    avatar_url: str = ""
+    avatar_url: AvatarUrl = None
 
 
 class ProfileOut(PublicProfile):
@@ -365,6 +376,7 @@ class ConversationOut(BaseModel):
     peer_nickname: str
     peer_age: int
     peer_city: str
+    peer_avatar_url: AvatarUrl = None
     peer: PublicProfile
     icebreaker: str
     match_reason: str
@@ -372,8 +384,20 @@ class ConversationOut(BaseModel):
     last_message_at: Millis
     last_message_preview: str
     last_message: MessageOut | None = None
+    unread_count: int = 0
     blocked: bool = False
     reported: bool = False
+
+
+class MarkReadRequest(BaseModel):
+    message_id: int | None = Field(default=None, ge=1, description="已读到的消息 ID；省略则标记为最新消息")
+
+
+class MarkReadResponse(BaseModel):
+    conversation_id: Id
+    last_read_msg_id: int
+    unread_count: int = 0
+    message: str = "已标记为已读"
 
 
 class MatchActionResponse(BaseModel):

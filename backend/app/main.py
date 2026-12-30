@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
@@ -17,6 +19,7 @@ from app.api.deps import Container
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError
+from app.services.avatar import ensure_avatar_dir
 from app.services.cache import build_cache
 from app.services.llm import LLMClient
 from app.services.seed import seed_demo_users
@@ -40,6 +43,7 @@ FIELD_NAMES = {
     "reason": "举报原因",
     "limit": "数量",
     "conversation_id": "会话编号",
+    "file": "头像文件",
 }
 
 HTTP_MESSAGES = {404: "接口不存在", 405: "不支持的请求方法", 401: "请先登录", 403: "没有权限"}
@@ -80,13 +84,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager = ConnectionManager(cache)
         container = Container(settings=settings, db=db, cache=cache, llm=LLMClient(settings), manager=manager)
         app.state.container = container
+        ensure_avatar_dir(settings)
         await db.init()
         await manager.start()
         if settings.seed_demo_users:
             async with db.sessionmaker() as session:
                 await seed_demo_users(session, settings)
-        logger.info("Qingyu backend started (env=%s, db=%s, cache=%s)", settings.app_env,
-                    "sqlite" if settings.is_sqlite else "postgres", cache.name)
+        logger.info(
+            "Qingyu backend started (env=%s, db=%s, cache=%s)",
+            settings.app_env,
+            "sqlite" if settings.is_sqlite else "postgres",
+            cache.name,
+        )
         try:
             yield
         finally:
@@ -149,6 +158,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "cache": container.cache.name,
             "llm": "enabled" if container.llm.enabled else "heuristic",
         }
+
+    @app.get("/healthz", tags=["health"])
+    async def healthz():
+        """Liveness probe — process is up."""
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/readyz", tags=["health"])
+    async def readyz(request: Request):
+        """Readiness probe — database connectivity."""
+        container: Container = request.app.state.container
+        try:
+            await container.db.ping()
+        except Exception:
+            logger.exception("Readiness check failed")
+            return JSONResponse({"status": "not_ready", "detail": "数据库不可用"}, status_code=503)
+        return {
+            "status": "ready",
+            "version": __version__,
+            "database": "sqlite" if settings.is_sqlite else "postgres",
+        }
+
+    upload_root = Path(settings.upload_root)
+    upload_root.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=str(upload_root)), name="uploads")
 
     app.include_router(api_router, prefix=settings.api_prefix)
     app.include_router(ws_router)

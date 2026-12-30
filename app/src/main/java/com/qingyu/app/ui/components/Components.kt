@@ -201,19 +201,36 @@ fun GradientHeader(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun AvatarBubble(name: String, modifier: Modifier = Modifier) {
+fun AvatarBubble(
+    name: String,
+    modifier: Modifier = Modifier,
+    avatarUrl: String? = null,
+    size: androidx.compose.ui.unit.Dp = 48.dp
+) {
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(size)
             .clip(CircleShape)
             .background(QingyuHeroBrush),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            name.take(1),
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.titleMedium
-        )
+        val url = avatarUrl?.takeIf { it.isNotBlank() }
+        if (url != null) {
+            coil.compose.AsyncImage(
+                model = url,
+                contentDescription = name,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } else {
+            Text(
+                name.take(1).ifBlank { "遇" },
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
     }
 }
 

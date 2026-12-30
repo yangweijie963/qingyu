@@ -5,6 +5,7 @@ venv/
 .pytest_cache/
 .env
 data/
+uploads/
 *.db
 *.db-*
 .jwt_secret

@@ -1,6 +1,8 @@
-# 轻遇 Qingyu V2 后端
+# 轻遇 Qingyu V3 后端
 
-FastAPI + SQLAlchemy Async + Pydantic v2。接口前缀 `/api/v1`，交互文档在 `/docs`，健康检查 `GET /health`。
+FastAPI + SQLAlchemy Async + Pydantic v2 + Alembic + Pillow。接口前缀 `/api/v1`，交互文档在 `/docs`。
+
+探针：`GET /healthz`（存活）、`GET /readyz`（数据库就绪）、`GET /health`（详情）。
 
 ## 本地运行（零依赖）
 
@@ -41,14 +43,17 @@ cd backend && pip install -r requirements.txt && pytest -q
 | POST | `/auth/login` | 登录，返回 JWT |
 | GET | `/auth/me` | 当前用户 |
 | GET/PUT | `/profile` | 同频名片与筛选条件（PUT 支持部分更新） |
+| POST | `/profile/avatar` | multipart 头像上传（JPEG/PNG/WebP → 512² WebP） |
 | POST | `/onboarding/chat` | AI 引导对话，完成后生成画像与偏好向量 |
 | GET | `/matches/daily` | 每日 3–5 个推荐，`?refresh=true` 换一批 |
 | POST | `/matches/{target_user_id}/action` | `like` / `skip`，互相喜欢时创建会话 |
-| GET | `/conversations` | 会话列表 |
+| GET | `/conversations` | 会话列表（含 `unread_count`、预览、`peer_avatar_url`） |
 | GET/POST | `/conversations/{id}/messages` | 消息记录 / 发送消息 |
+| POST | `/conversations/{id}/read` | 标记已读 |
 | POST | `/safety/block` | 拉黑 |
 | POST | `/safety/report` | 举报（默认同时拉黑） |
 | WS | `/ws/chat?token=<jwt>` | 实时聊天（也可用 `/api/v1/ws/chat`） |
+| GET | `/uploads/avatars/...` | 头像静态文件 |
 
 ID 以字符串返回，时间为毫秒时间戳。错误统一为 `{"detail": "中文说明", "code": "..."}`。
 
@@ -60,7 +65,7 @@ ID 以字符串返回，时间为毫秒时间戳。错误统一为 `{"detail": "
 ### WebSocket
 
 客户端发送 `{"type": "message", "conversation_id": "1", "content": "你好", "client_msg_id": "可选"}` 或 `{"type": "ping"}`。
-服务端返回 `connected`、`ack`、`message`、`match`、`blocked`、`pong`、`error`。
+服务端返回 `connected`、`ack`、`new_message`、`new_match`、`blocked`、`pong`、`error`。
 
 ## 配置
 

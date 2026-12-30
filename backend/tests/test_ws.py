@@ -33,7 +33,7 @@ def test_ws_bidirectional_chat(make_user):
         ack = wa.receive_json()
         assert ack["type"] == "ack" and ack["client_msg_id"] == "w1"
         pushed = wb.receive_json()
-        assert pushed["type"] == "message" and pushed["message"]["id"] == ack["message"]["id"]
+        assert pushed["type"] == "new_message" and pushed["message"]["id"] == ack["message"]["id"]
 
         wb.send_json({"type": "message", "conversation_id": cid, "content": "嗨", "client_msg_id": "w2"})
         assert wb.receive_json()["type"] == "ack"
@@ -82,7 +82,7 @@ def test_ws_match_notification(make_user):
         wa.receive_json()
         b.post(f"/matches/{a.id}/action", {"action": "like"})
         event = wa.receive_json()
-        assert event["type"] == "match" and event["conversation"]["peer_id"] == b.id
+        assert event["type"] == "new_match" and event["conversation"]["peer_id"] == b.id
 
 
 def test_ws_demo_reply_after_ack(tmp_path):
@@ -101,7 +101,7 @@ def test_ws_demo_reply_after_ack(tmp_path):
             ws.send_json({"type": "message", "conversation_id": cid, "content": "你好"})
             assert ws.receive_json()["type"] == "ack"
             reply = ws.receive_json()
-            assert reply["type"] == "message" and reply["message"]["sender_id"] != user.id
+            assert reply["type"] == "new_message" and reply["message"]["sender_id"] != user.id
 
 
 def test_ws_android_envelope_and_rest_echo(make_user):
@@ -116,6 +116,6 @@ def test_ws_android_envelope_and_rest_echo(make_user):
         rest = a.post(f"/conversations/{cid}/messages", {"content": "双发"}).json()
         assert rest["id"] == ack["message_id"]
         pushed = wb.receive_json()
-        assert pushed["type"] == "message" and pushed["content"] == "双发"
+        assert pushed["type"] == "new_message" and pushed["content"] == "双发"
         assert pushed["sender_id"] == a.id and isinstance(pushed["created_at"], int)
     assert len(a.get(f"/conversations/{cid}/messages").json()["items"]) == 1

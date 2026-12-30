@@ -3,8 +3,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import Container, get_container, get_current_user, get_session
 from app.models import User
-from app.schemas import ConversationOut, MessageCreate, MessageList, MessageOut
-from app.services.chat import list_conversations, list_messages, send_message
+from app.schemas import (
+    ConversationOut,
+    MarkReadRequest,
+    MarkReadResponse,
+    MessageCreate,
+    MessageList,
+    MessageOut,
+)
+from app.services.chat import list_conversations, list_messages, mark_conversation_read, send_message
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
@@ -45,3 +52,21 @@ async def post_message(
         client_msg_id=data.client_msg_id,
     )
     return message
+
+
+@router.post("/{conversation_id}/read", response_model=MarkReadResponse)
+async def mark_read(
+    conversation_id: int,
+    data: MarkReadRequest | None = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    body = data or MarkReadRequest()
+    conversation, unread = await mark_conversation_read(
+        session, conversation_id, user.id, message_id=body.message_id
+    )
+    return MarkReadResponse(
+        conversation_id=conversation.id,
+        last_read_msg_id=conversation.last_read_msg_id_of(user.id),
+        unread_count=unread,
+    )

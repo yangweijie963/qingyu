@@ -37,6 +37,17 @@ interface MatchDao {
         "UPDATE matches SET lastMessagePreview = :preview, lastMessageAt = :at WHERE matchId = :matchId"
     )
     suspend fun updatePreview(matchId: String, preview: String, at: Long)
+
+    @Query(
+        "UPDATE matches SET lastMessagePreview = :preview, lastMessageAt = :at, unreadCount = unreadCount + :delta WHERE matchId = :matchId"
+    )
+    suspend fun updatePreviewAndBumpUnread(matchId: String, preview: String, at: Long, delta: Int)
+
+    @Query("UPDATE matches SET unreadCount = :count WHERE matchId = :matchId")
+    suspend fun setUnread(matchId: String, count: Int)
+
+    @Query("UPDATE matches SET unreadCount = 0 WHERE matchId = :matchId")
+    suspend fun clearUnread(matchId: String)
 }
 
 @Dao

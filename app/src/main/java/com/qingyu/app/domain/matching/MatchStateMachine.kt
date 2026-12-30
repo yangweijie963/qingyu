@@ -58,6 +58,7 @@ object MatchStateMachine {
         peerNickname = profile.nickname,
         peerAge = profile.age,
         peerCity = profile.city,
+        peerAvatarUrl = profile.avatarUrl,
         icebreaker = icebreaker,
         matchReason = matchReason,
         createdAt = now,

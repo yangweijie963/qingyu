@@ -31,7 +31,8 @@ data class UserMeDto(
     val id: String,
     val username: String,
     val phone: String? = null,
-    val nickname: String? = null
+    val nickname: String? = null,
+    @Json(name = "avatar_url") val avatarUrl: String? = null
 )
 
 data class ProfileDto(
@@ -44,6 +45,7 @@ data class ProfileDto(
     val tags: List<String> = emptyList(),
     @Json(name = "communication_style") val communicationStyle: String = "",
     @Json(name = "looking_for") val lookingFor: String = "",
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
     @Json(name = "onboarding_completed") val onboardingCompleted: Boolean = false,
     @Json(name = "filter_city") val filterCity: String = "",
     @Json(name = "same_city_preferred") val sameCityPreferred: Boolean = true,
@@ -80,6 +82,7 @@ data class DailyMatchDto(
     val tags: List<String> = emptyList(),
     @Json(name = "communication_style") val communicationStyle: String = "",
     @Json(name = "looking_for") val lookingFor: String = "",
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
     @Json(name = "match_score") val matchScore: Float = 0f,
     @Json(name = "match_reason") val matchReason: String = "",
     val icebreaker: String = ""
@@ -108,13 +111,15 @@ data class ConversationDto(
     @Json(name = "peer_nickname") val peerNickname: String,
     @Json(name = "peer_age") val peerAge: Int = 0,
     @Json(name = "peer_city") val peerCity: String = "",
+    @Json(name = "peer_avatar_url") val peerAvatarUrl: String? = null,
     val icebreaker: String = "",
     @Json(name = "match_reason") val matchReason: String = "",
     @Json(name = "created_at") val createdAt: Long = 0L,
     val blocked: Boolean = false,
     val reported: Boolean = false,
     @Json(name = "last_message_preview") val lastMessagePreview: String = "",
-    @Json(name = "last_message_at") val lastMessageAt: Long = 0L
+    @Json(name = "last_message_at") val lastMessageAt: Long = 0L,
+    @Json(name = "unread_count") val unreadCount: Int = 0
 )
 
 data class MessageDto(
@@ -128,6 +133,16 @@ data class MessageDto(
 
 data class SendMessageRequest(
     val content: String
+)
+
+data class MarkReadRequest(
+    @Json(name = "message_id") val messageId: Long? = null
+)
+
+data class MarkReadResponse(
+    @Json(name = "conversation_id") val conversationId: String,
+    @Json(name = "last_read_msg_id") val lastReadMsgId: Long = 0,
+    @Json(name = "unread_count") val unreadCount: Int = 0
 )
 
 data class MessagesResponse(
@@ -147,7 +162,8 @@ data class WsEnvelope(
     val content: String? = null,
     @Json(name = "sender_id") val senderId: String? = null,
     @Json(name = "created_at") val createdAt: Long? = null,
-    val ack: Boolean? = null
+    val ack: Boolean? = null,
+    val conversation: ConversationDto? = null
 )
 
 fun ProfileDto.toPersona(): UserPersona = UserPersona(
@@ -160,6 +176,7 @@ fun ProfileDto.toPersona(): UserPersona = UserPersona(
     lookingFor = lookingFor,
     bio = bio,
     tags = tags,
+    avatarUrl = avatarUrl,
     onboardingCompleted = onboardingCompleted
 )
 
@@ -181,6 +198,7 @@ fun UserPersona.toProfileDto(filters: PreferenceFilters): ProfileDto = ProfileDt
     tags = tags,
     communicationStyle = communicationStyle,
     lookingFor = lookingFor,
+    avatarUrl = avatarUrl,
     onboardingCompleted = onboardingCompleted,
     filterCity = filters.city,
     sameCityPreferred = filters.sameCityPreferred,
@@ -201,6 +219,7 @@ fun DailyMatchDto.toCard(): RecommendationCard {
         communicationStyle = communicationStyle,
         lookingFor = lookingFor,
         tags = tags,
+        avatarUrl = avatarUrl,
         mutualLikeChance = 0f
     )
     return RecommendationCard(

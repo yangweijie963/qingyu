@@ -1,7 +1,7 @@
 [project]
 name = "qingyu-backend"
-version = "2.0.0"
-description = "轻遇 Qingyu V2 FastAPI backend"
+version = "3.0.0"
+description = "轻遇 Qingyu V3 FastAPI backend"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
